@@ -69,6 +69,14 @@ export const api = {
     fd.append('photo', file)
     return request('/api/users/me/avatar', { method: 'POST', body: fd })
   },
+  sendFeedback: ({ category, message, page, photos }) => {
+    const fd = new FormData()
+    fd.append('category', category)
+    fd.append('message', message)
+    if (page) fd.append('page', page)
+    photos.forEach((photo) => fd.append('photos', photo))
+    return request('/api/feedback', { method: 'POST', body: fd })
+  },
   createPost: (formData) =>
     request('/api/posts', {
       method: 'POST',

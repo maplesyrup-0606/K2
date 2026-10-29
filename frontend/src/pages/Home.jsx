@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Composer from './Composer'
@@ -10,9 +10,13 @@ import { usePullToRefresh } from '../components/PullToRefresh'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 import PageShell from '../components/PageShell'
 import { HEADER_HEIGHT_CLASS } from '../components/PageHeader'
+import FeedbackPrompt from '../components/FeedbackPrompt'
+import { shouldPromptAfterPost } from '../lib/feedbackPrompt'
 
 export default function Home({ user, onLogout }) {
   const [composerOpen, setComposerOpen] = useState(false)
+  const [feedbackPromptOpen, setFeedbackPromptOpen] = useState(false)
+  const postedThisComposeRef = useRef(false)
   const [feed, setFeed] = useState('all')
   const [sessions, setSessions] = useState([])
   const [loading, setLoading] = useState(true)
@@ -60,8 +64,21 @@ export default function Home({ user, onLogout }) {
   // A new climb can change its session's totals, hardest send and cover, so
   // re-fetch rather than splice it in.
   function handlePosted() {
+    postedThisComposeRef.current = true
     loadFeed()
   }
+
+  // The Composer can post several cards per open; count the whole batch once,
+  // when it closes, and only then offer the feedback banner.
+  function handleComposerClose() {
+    setComposerOpen(false)
+    if (postedThisComposeRef.current) {
+      postedThisComposeRef.current = false
+      setFeedbackPromptOpen(shouldPromptAfterPost())
+    }
+  }
+
+  const dismissFeedbackPrompt = useCallback(() => setFeedbackPromptOpen(false), [])
 
   return (
     <PageShell
@@ -204,9 +221,11 @@ export default function Home({ user, onLogout }) {
 
       <FabButton onClick={() => setComposerOpen(true)} ariaLabel="New post" />
 
+      {feedbackPromptOpen && !composerOpen && <FeedbackPrompt onDismiss={dismissFeedbackPrompt} />}
+
       {composerOpen && (
         <Composer
-          onClose={() => setComposerOpen(false)}
+          onClose={handleComposerClose}
           onPosted={handlePosted}
         />
       )}

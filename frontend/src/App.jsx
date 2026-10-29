@@ -11,6 +11,7 @@ import PostPage from './pages/PostPage'
 import Plans from './pages/Plans'
 import People from './pages/People'
 import Notifications from './pages/Notifications'
+import Feedback from './pages/Feedback'
 import Admin from './pages/Admin'
 import Install from './pages/Install'
 import VerifyEmail from './pages/VerifyEmail'
@@ -137,6 +138,18 @@ export default function App() {
               <Navigate to="/onboarding" replace />
             ) : (
               <Notifications />
+            )
+          }
+        />
+        <Route
+          path="/feedback"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <Feedback />
             )
           }
         />

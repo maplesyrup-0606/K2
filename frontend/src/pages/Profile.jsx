@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { Link, useParams, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useParams, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { api } from '../api'
 import StatsPanel from '../components/StatsPanel'
 import { SessionTile } from '../components/SessionCards'
@@ -39,6 +39,7 @@ function InstagramIcon({ className = '' }) {
 export default function Profile({ currentUser, onCurrentUserChange, onLogout }) {
   const { username } = useParams()
   const navigate = useNavigate()
+  const location = useLocation()
   // Edit profile state
   const [editOpen, setEditOpen] = useState(false)
   const [editDisplayName, setEditDisplayName] = useState('')
@@ -390,6 +391,18 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
                   </>
                 )}
               </div>
+            )}
+
+            {/* Feedback */}
+            {isOwnProfile && (
+              <Link
+                to="/feedback"
+                state={{ from: location.pathname }}
+                className="mt-1 py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-700 dark:text-stone-300"
+              >
+                <span>Send feedback</span>
+                <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
+              </Link>
             )}
 
             {/* Tabs */}
