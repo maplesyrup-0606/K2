@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { api } from '../api'
 
 function StarIcon({ filled }) {
   return (
@@ -17,16 +18,35 @@ function StarIcon({ filled }) {
   )
 }
 
-export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, onToggleFavorite }) {
+const PLACE_SEARCH_MIN_CHARS = 3
+// Wait for a pause in typing so each keystroke doesn't spend a Google call.
+const PLACE_SEARCH_DEBOUNCE_MS = 350
+
+function newPlacesSession() {
+  return crypto.randomUUID()
+}
+
+// onGymAdded is optional: without it the sheet only picks from `gyms`.
+export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, onToggleFavorite, onGymAdded }) {
   const [search, setSearch] = useState('')
   const [mounted, setMounted] = useState(open)
+  const [adding, setAdding] = useState(false)
+  const [broad, setBroad] = useState(false)
+  // The latest finished search, tagged with the query it answered.
+  const [placeSearch, setPlaceSearch] = useState({ key: null, results: [], error: '' })
+  const [addError, setAddError] = useState('')
+  const [savingPlaceId, setSavingPlaceId] = useState(null)
   const inputRef = useRef(null)
+  // One Google "session" spans the searches and the final pick, which Google
+  // bills as a single lookup.
+  const [placesSession, setPlacesSession] = useState(newPlacesSession)
 
   // Keep mounted during open; unmount after close animation so iOS releases scroll tracking
   useEffect(() => {
     if (open) {
       setMounted(true)
       setSearch('')
+      setAdding(false)
       setTimeout(() => inputRef.current?.focus(), 50)
     } else {
       const t = setTimeout(() => setMounted(false), 200)
@@ -34,7 +54,126 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
     }
   }, [open])
 
+  const placeQuery = search.trim()
+  const searchKey = adding && placeQuery.length >= PLACE_SEARCH_MIN_CHARS ? `${broad}:${placeQuery}` : null
+  useEffect(() => {
+    if (searchKey == null) return
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const { ok, data } = await api.searchGymPlaces(placeQuery, placesSession, { broad })
+      if (cancelled) return
+      setPlaceSearch({
+        key: searchKey,
+        results: ok ? data.results : [],
+        error: ok ? '' : (data?.error || "Couldn't search right now"),
+      })
+    }, PLACE_SEARCH_DEBOUNCE_MS)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+  }, [searchKey, placeQuery, broad, placesSession])
+
+  const placesLoading = searchKey != null && placeSearch.key !== searchKey
+  const places = placeSearch.key === searchKey ? placeSearch.results : []
+  const placesError = addError || (placeSearch.key === searchKey ? placeSearch.error : '')
+
   if (!mounted) return null
+
+  function startAdding() {
+    setAdding(true)
+    setBroad(false)
+    setAddError('')
+    inputRef.current?.focus()
+  }
+
+  async function pickPlace(place) {
+    if (savingPlaceId) return
+    // Already a gym here: just select it, no Google call or add needed.
+    if (place.gym_id != null) {
+      setAdding(false)
+      onSelect(String(place.gym_id))
+      onClose()
+      return
+    }
+    setSavingPlaceId(place.place_id)
+    setAddError('')
+    const { ok, data } = await api.addGymFromPlace(place.place_id, placesSession)
+    setSavingPlaceId(null)
+    // The add ended this Google session either way; later searches need a new one.
+    setPlacesSession(newPlacesSession())
+    if (!ok) {
+      setAddError(data?.error || "Couldn't add that gym")
+      return
+    }
+    setAdding(false)
+    onGymAdded(data)
+    onSelect(String(data.id))
+    onClose()
+  }
+
+  function renderPlaces() {
+    if (placeQuery.length < PLACE_SEARCH_MIN_CHARS) {
+      return (
+        <div className="px-4 py-8 text-center text-sm text-stone-400 dark:text-stone-500">
+          Type the gym's name to search Google Maps
+        </div>
+      )
+    }
+    return (
+      <>
+        {placesError && (
+          <p className="px-4 py-3 text-sm text-red-600 dark:text-red-400">{placesError}</p>
+        )}
+        {!placesError && !placesLoading && places.length === 0 && (
+          <div className="px-4 py-6 text-center text-sm text-stone-400 dark:text-stone-500">No places found</div>
+        )}
+        {places.map((place) => (
+          <button
+            key={place.place_id}
+            type="button"
+            onClick={() => pickPlace(place)}
+            disabled={savingPlaceId != null}
+            className="w-full px-4 py-3 text-left hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors disabled:opacity-50"
+          >
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-sm font-medium text-stone-900 dark:text-stone-100">{place.name}</span>
+              {savingPlaceId === place.place_id ? (
+                <span className="shrink-0 text-xs text-stone-400 dark:text-stone-500">Adding…</span>
+              ) : place.gym_id != null && (
+                <span className="shrink-0 text-xs text-stone-400 dark:text-stone-500">Already added</span>
+              )}
+            </div>
+            {place.address && (
+              <div className="text-xs text-stone-400 dark:text-stone-500">{place.address}</div>
+            )}
+          </button>
+        ))}
+        {placesLoading && (
+          <div className="px-4 py-3 text-center text-xs text-stone-400 dark:text-stone-500">Searching…</div>
+        )}
+        {!broad && !placesLoading && (
+          <button
+            type="button"
+            onClick={() => setBroad(true)}
+            className="w-full px-4 py-3 text-xs text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 underline"
+          >
+            Not seeing your gym? Search all places
+          </button>
+        )}
+      </>
+    )
+  }
+
+  const addGymButton = onGymAdded && (
+    <button
+      type="button"
+      onClick={startAdding}
+      className="w-full px-4 py-3 text-left text-sm font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800 transition-colors"
+    >
+      + Add a gym that's not listed
+    </button>
+  )
 
   const q = search.toLowerCase()
   const filtered = gyms.filter((g) => (
@@ -139,7 +278,18 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
 
         {/* Header */}
         <div className="flex items-center justify-between px-4 pb-3 shrink-0">
-          <h3 className="text-base font-semibold text-stone-900 dark:text-stone-100">Select gym</h3>
+          {adding ? (
+            <button
+              type="button"
+              onClick={() => { setAdding(false); setAddError('') }}
+              className="text-base font-semibold text-stone-900 dark:text-stone-100"
+              aria-label="Back to gym list"
+            >
+              ‹ Add a gym
+            </button>
+          ) : (
+            <h3 className="text-base font-semibold text-stone-900 dark:text-stone-100">Select gym</h3>
+          )}
           <button
             type="button"
             onClick={onClose}
@@ -155,21 +305,26 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
           <input
             ref={inputRef}
             type="search"
-            placeholder="Search gyms…"
+            placeholder={adding ? 'Search Google Maps…' : 'Search gyms…'}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => { setSearch(e.target.value); setAddError('') }}
             className="w-full px-3 py-2 border border-stone-300 dark:border-stone-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100"
           />
         </div>
 
         {/* List */}
         <div className="overflow-y-auto flex-1 pb-6">
-          {sorted.length === 0 ? (
-            <div className="px-4 py-8 text-center text-sm text-stone-400 dark:text-stone-500">
-              No gyms found
-            </div>
-          ) : (
-            sorted.map((g, i) => renderRow(g, favoritesCount > 0 && i === 0, favoritesCount > 0 && i === favoritesCount))
+          {adding ? renderPlaces() : (
+            <>
+              {sorted.length === 0 ? (
+                <div className="px-4 py-8 text-center text-sm text-stone-400 dark:text-stone-500">
+                  No gyms found
+                </div>
+              ) : (
+                sorted.map((g, i) => renderRow(g, favoritesCount > 0 && i === 0, favoritesCount > 0 && i === favoritesCount))
+              )}
+              {addGymButton}
+            </>
           )}
         </div>
       </div>

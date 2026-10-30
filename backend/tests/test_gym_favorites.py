@@ -25,6 +25,7 @@ def test_list_gyms_marks_favorite_false_by_default(client, db):
         'id': gym.id,
         'name': 'Test Gym',
         'city': None,
+        'region': None,
         'country': None,
         'created_at': data['gyms'][0]['created_at'],
         'is_favorite': False,

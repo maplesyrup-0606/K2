@@ -246,6 +246,7 @@ def gym_payload(gym, is_favorite=False):
         'id': gym.id,
         'name': gym.name,
         'city': gym.city,
+        'region': gym.region,
         'country': gym.country,
         'created_at': iso_utc(gym.created_at),
         'is_favorite': is_favorite,

@@ -121,6 +121,11 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
     return () => { cancelled = true }
   }, [isEdit])
 
+  function addGym(gym) {
+    // The gym may already be listed when the picked place was added before.
+    setGyms((prev) => (prev.some((g) => g.id === gym.id) ? prev : [...prev, gym]))
+  }
+
   function toggleFavoriteGym(gym) {
     const nextFavorite = !gym.is_favorite
     setGyms((prev) => prev.map((g) => (g.id === gym.id ? { ...g, is_favorite: nextFavorite } : g)))
@@ -503,6 +508,7 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
               open={editGymOpen}
               onClose={() => setEditGymOpen(false)}
               onToggleFavorite={toggleFavoriteGym}
+              onGymAdded={addGym}
             />
 
             {editError && <p className="mt-3 text-sm text-red-600 dark:text-red-400">{editError}</p>}
@@ -548,6 +554,7 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
               open={gymOpenCardId != null}
               onClose={() => setGymOpenCardId(null)}
               onToggleFavorite={toggleFavoriteGym}
+              onGymAdded={addGym}
             />
 
             <div className="mt-4 flex items-center justify-between text-sm">

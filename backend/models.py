@@ -215,11 +215,18 @@ class Comment(db.Model):
 
 class Gym(db.Model):
     __tablename__ = 'gyms'
+    # Named to match the migration, so autogenerate doesn't see drift.
+    __table_args__ = (db.UniqueConstraint('place_id', name='uq_gyms_place_id'),)
 
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(120), unique=True, nullable=False)
     city = db.Column(db.String(120))
+    # State/province, used to tell same-named gyms apart in the same city.
+    region = db.Column(db.String(120))
     country = db.Column(db.String(120))
+    # Google Places ID: the one piece of Google data we may store forever,
+    # and what stops the same real gym being added twice.
+    place_id = db.Column(db.String(255))
     created_at = db.Column(
         db.DateTime(timezone=True),
         nullable=False,

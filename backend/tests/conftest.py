@@ -8,6 +8,8 @@ os.environ.setdefault('GMAIL_APP_PASSWORD', '')
 # these first so a dev's real sheet webhook in .env can't receive test rows.
 os.environ['FEEDBACK_SHEET_WEBHOOK_URL'] = ''
 os.environ['FEEDBACK_SHEET_SECRET'] = ''
+# Same for Places: tests fake Google, and must never spend the real quota.
+os.environ['GOOGLE_PLACES_API_KEY'] = ''
 
 # Must be set BEFORE importing app: Flask-SQLAlchemy 3.x binds the engine at
 # SQLAlchemy(app) time, so updating SQLALCHEMY_DATABASE_URI afterwards has no

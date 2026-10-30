@@ -151,6 +151,16 @@ export const api = {
   listGyms: () => request('/api/gyms'),
   favoriteGym: (id) => request(`/api/gyms/${id}/favorite`, { method: 'POST' }),
   unfavoriteGym: (id) => request(`/api/gyms/${id}/favorite`, { method: 'DELETE' }),
+  searchGymPlaces: (query, session, { broad = false } = {}) => {
+    const params = new URLSearchParams({ q: query, session })
+    if (broad) params.set('broad', '1')
+    return request(`/api/gyms/search?${params}`)
+  },
+  addGymFromPlace: (placeId, session) =>
+    request('/api/gyms', {
+      method: 'POST',
+      body: JSON.stringify({ place_id: placeId, session }),
+    }),
   pushPublicKey: () => request('/api/push/public-key'),
   subscribePush: (subscription) =>
     request('/api/push/subscribe', {
