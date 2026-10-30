@@ -10,7 +10,7 @@ from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
 from extensions import db
-from models import User, Post, SessionCover, Follow
+from models import User, Post, SessionCover, Follow, Reaction, Comment
 from helpers import ATTEMPTS_LOWER, iso_utc, post_payload
 
 sessions_bp = Blueprint('sessions', __name__)
@@ -116,13 +116,50 @@ def _sessions_for_groups(groups):
     cover_post_ids = {(c.user_id, c.session_date): c.post_id for c in covers}
 
     users = {u.id: u for u in User.query.filter(User.id.in_({g[0] for g in groups})).all()}
-    return [
-        session_payload(
+    engagement = _engagement_by_group(posts)
+    payloads = []
+    for user_id, climbed_on in groups:
+        payload = session_payload(
             users[user_id], climbed_on, by_group[(user_id, climbed_on)],
             cover_post_ids.get((user_id, climbed_on)),
         )
-        for user_id, climbed_on in groups
-    ]
+        payload.update(engagement[(user_id, climbed_on)])
+        payloads.append(payload)
+    return payloads
+
+
+def _engagement_by_group(posts):
+    """Reaction and comment totals summed across each session's posts.
+
+    Reactions are counted per row, so one person reacting 🔥 to three climbs
+    adds 3 to the session's 🔥. Reacting happens on the posts themselves; these
+    totals are display-only."""
+    group_of_post = {post.id: (post.user_id, post.climbed_on) for post in posts}
+    totals = {
+        group: {'reaction_counts': {}, 'comment_count': 0}
+        for group in group_of_post.values()
+    }
+
+    reaction_rows = (
+        db.session.query(Reaction.post_id, Reaction.emoji, db.func.count())
+        .filter(Reaction.post_id.in_(group_of_post))
+        .group_by(Reaction.post_id, Reaction.emoji)
+        .all()
+    )
+    for post_id, emoji, count in reaction_rows:
+        counts = totals[group_of_post[post_id]]['reaction_counts']
+        counts[emoji] = counts.get(emoji, 0) + count
+
+    comment_rows = (
+        db.session.query(Comment.post_id, db.func.count())
+        .filter(Comment.post_id.in_(group_of_post))
+        .group_by(Comment.post_id)
+        .all()
+    )
+    for post_id, count in comment_rows:
+        totals[group_of_post[post_id]]['comment_count'] += count
+
+    return totals
 
 
 def _paged_groups(query, limit, offset):

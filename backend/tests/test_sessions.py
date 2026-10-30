@@ -4,7 +4,7 @@ from datetime import date, datetime, timezone
 from PIL import Image
 
 from conftest import make_user, login
-from models import Post, Follow, Gym, SessionCover
+from models import Post, Follow, Gym, SessionCover, Reaction, Comment
 
 
 def make_post(db, user, day='2026-10-14', scale='v', grade=3, outcome='sent',
@@ -205,6 +205,40 @@ def test_feed_sessions_paginates(client, db):
     second = client.get('/api/sessions?limit=2&offset=2').get_json()
     assert [s['date'] for s in second['sessions']] == ['2026-10-10']
     assert second['next_offset'] is None
+
+
+def test_feed_sessions_sum_reactions_and_comments_across_posts(client, db):
+    alice = make_user(db, 'alice', 'alice@example.com')
+    bob = make_user(db, 'bob', 'bob@example.com')
+    first = make_post(db, alice, '2026-10-14', hour=18)
+    second = make_post(db, alice, '2026-10-14', hour=19)
+    other_day = make_post(db, alice, '2026-10-12')
+    make_post(db, bob, '2026-10-13')
+    db.session.add_all([
+        Reaction(post_id=first.id, user_id=alice.id, emoji='🔥'),
+        Reaction(post_id=first.id, user_id=bob.id, emoji='🔥'),
+        Reaction(post_id=second.id, user_id=bob.id, emoji='🔥'),
+        Reaction(post_id=second.id, user_id=bob.id, emoji='💪'),
+        Reaction(post_id=other_day.id, user_id=bob.id, emoji='👏'),
+        Comment(post_id=first.id, user_id=bob.id, body='nice'),
+        Comment(post_id=second.id, user_id=bob.id, body='strong'),
+        Comment(post_id=second.id, user_id=alice.id, body='thanks'),
+    ])
+    db.session.commit()
+
+    login(client, alice)
+    sessions = {
+        (s['user']['username'], s['date']): s
+        for s in client.get('/api/sessions').get_json()['sessions']
+    }
+
+    busy_day = sessions[('alice', '2026-10-14')]
+    assert busy_day['reaction_counts'] == {'🔥': 3, '💪': 1}
+    assert busy_day['comment_count'] == 3
+    assert sessions[('alice', '2026-10-12')]['reaction_counts'] == {'👏': 1}
+    assert sessions[('alice', '2026-10-12')]['comment_count'] == 0
+    assert sessions[('bob', '2026-10-13')]['reaction_counts'] == {}
+    assert sessions[('bob', '2026-10-13')]['comment_count'] == 0
 
 
 def test_sessions_require_login(client, db):
