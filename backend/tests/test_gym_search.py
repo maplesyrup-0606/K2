@@ -81,8 +81,14 @@ def test_search_adds_climbing_hint_and_flags_existing_gyms(client, db, google):
         'name': 'Progression Bouldering Gym',
         'address': 'East 10th Avenue, Vancouver, BC, Canada',
         'gym_id': None,
+        'gym': None,
     }
     assert results[1]['gym_id'] == known.id
+    # The full payload too, so a picker whose gym list predates this gym can
+    # still show its name once selected.
+    assert results[1]['gym']['id'] == known.id
+    assert results[1]['gym']['name'] == 'Hive Vancouver'
+    assert results[1]['gym']['is_favorite'] is False
 
 
 @pytest.mark.parametrize('query, broad, sent', [
@@ -193,6 +199,9 @@ def test_unique_gym_name_gives_up_when_every_form_is_taken(db):
 
     assert routes_gyms.unique_gym_name('Blocs', 'Paris', 'IDF', 'France') is None
     assert routes_gyms.unique_gym_name('Blocs', 'Lyon', None, 'France') == 'Blocs (Lyon)'
+    # Two branches of one chain in the same city share every location form;
+    # the street is what tells them apart.
+    assert routes_gyms.unique_gym_name('Blocs', 'Paris', 'IDF', 'France', street='Rue Oberkampf') == 'Blocs (Rue Oberkampf, Paris)'
 
 
 def test_unique_gym_name_keeps_suffix_within_length_limit(db):
@@ -209,7 +218,26 @@ def test_add_gym_validates_place_id(client, db, google):
 
     assert client.post('/api/gyms', json={}).status_code == 400
     assert client.post('/api/gyms', json={'place_id': 7}).status_code == 400
+    # A JSON list body used to AttributeError on .get and 500.
+    assert client.post('/api/gyms', json=['place-1']).status_code == 400
     assert calls == []
+    # Google documents no maximum place-id length (their example is 679 chars).
+    assert routes_gyms.PLACE_ID_PATTERN.fullmatch('E' * 679)
+
+
+def test_add_gym_limit_only_counts_successful_adds(app, client, db, google):
+    """The daily limit is charged after the view, only for a 201 — not for
+    validation errors, already-added places or Google outages."""
+    calls, responses = google
+    login(client, make_user(db))
+    app.config['RATELIMIT_ENABLED'] = True
+    try:
+        for _ in range(25):
+            assert client.post('/api/gyms', json={}).status_code == 400
+        responses.append(FakeResponse(details_body('place-1')))
+        assert client.post('/api/gyms', json={'place_id': 'place-1'}).status_code == 201
+    finally:
+        app.config['RATELIMIT_ENABLED'] = False
 
 
 def test_gym_routes_require_login(client, db):

@@ -38,7 +38,10 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
   const [savingPlaceId, setSavingPlaceId] = useState(null)
   const inputRef = useRef(null)
   // One Google "session" spans the searches and the final pick, which Google
-  // bills as a single lookup.
+  // bills as a single lookup. Rotated when add mode is entered and after a
+  // successful add (the sheet closes, so nothing re-searches) — never after a
+  // failed add, where a new value would re-run the search effect and spend
+  // another billed autocomplete for the same query.
   const [placesSession, setPlacesSession] = useState(newPlacesSession)
 
   // Keep mounted during open; unmount after close animation so iOS releases scroll tracking
@@ -60,13 +63,17 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
     if (searchKey == null) return
     let cancelled = false
     const timer = setTimeout(async () => {
-      const { ok, data } = await api.searchGymPlaces(placeQuery, placesSession, { broad })
+      let outcome
+      try {
+        const { ok, data } = await api.searchGymPlaces(placeQuery, placesSession, { broad })
+        outcome = { results: ok ? data.results : [], error: ok ? '' : (data?.error || "Couldn't search right now") }
+      } catch {
+        // fetch itself rejected (offline, backend restarting). Without this
+        // the key never updates and the sheet shows "Searching…" forever.
+        outcome = { results: [], error: "Couldn't search right now" }
+      }
       if (cancelled) return
-      setPlaceSearch({
-        key: searchKey,
-        results: ok ? data.results : [],
-        error: ok ? '' : (data?.error || "Couldn't search right now"),
-      })
+      setPlaceSearch({ key: searchKey, ...outcome })
     }, PLACE_SEARCH_DEBOUNCE_MS)
     return () => {
       cancelled = true
@@ -84,32 +91,52 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
     setAdding(true)
     setBroad(false)
     setAddError('')
+    setPlacesSession(newPlacesSession())
     inputRef.current?.focus()
+  }
+
+  // The backdrop and ✕ ignore taps while an add is in flight: closing then
+  // would clear the caller's "which card is this for", so the gym that
+  // arrives a second later would be dropped — or land on another card.
+  function closeIfIdle() {
+    if (savingPlaceId == null) onClose()
+  }
+
+  function selectGym(gym) {
+    // A gym that exists server-side but isn't in this picker's list (someone
+    // added it after the composer loaded) would otherwise be selected as a
+    // bare id the UI can't name.
+    if (onGymAdded && !gyms.some((known) => known.id === gym.id)) onGymAdded(gym)
+    setAdding(false)
+    onSelect(String(gym.id))
+    onClose()
   }
 
   async function pickPlace(place) {
     if (savingPlaceId) return
     // Already a gym here: just select it, no Google call or add needed.
-    if (place.gym_id != null) {
-      setAdding(false)
-      onSelect(String(place.gym_id))
-      onClose()
+    if (place.gym) {
+      selectGym(place.gym)
       return
     }
     setSavingPlaceId(place.place_id)
     setAddError('')
-    const { ok, data } = await api.addGymFromPlace(place.place_id, placesSession)
-    setSavingPlaceId(null)
-    // The add ended this Google session either way; later searches need a new one.
-    setPlacesSession(newPlacesSession())
-    if (!ok) {
-      setAddError(data?.error || "Couldn't add that gym")
+    let result
+    try {
+      result = await api.addGymFromPlace(place.place_id, placesSession)
+    } catch {
+      // fetch itself rejected; without this savingPlaceId would stay set and
+      // every row would read "Adding…" until the composer was closed.
+      result = { ok: false, data: null }
+    } finally {
+      setSavingPlaceId(null)
+    }
+    if (!result.ok) {
+      setAddError(result.data?.error || "Couldn't add that gym")
       return
     }
-    setAdding(false)
-    onGymAdded(data)
-    onSelect(String(data.id))
-    onClose()
+    setPlacesSession(newPlacesSession())
+    selectGym(result.data)
   }
 
   function renderPlaces() {
@@ -264,7 +291,7 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
         open ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
       }`}
     >
-      <div className="absolute inset-0 bg-black/50" onClick={onClose} />
+      <div className="absolute inset-0 bg-black/50" onClick={closeIfIdle} />
 
       <div
         className={`relative bg-white dark:bg-stone-900 rounded-t-2xl flex flex-col shadow-xl max-h-[70vh] transition-transform duration-200 ease-out ${
@@ -292,7 +319,7 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
           )}
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeIfIdle}
             className="text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 text-xl leading-none"
             aria-label="Close"
           >
@@ -308,6 +335,9 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
             placeholder={adding ? 'Search Google Maps…' : 'Search gyms…'}
             value={search}
             onChange={(e) => { setSearch(e.target.value); setAddError('') }}
+            // This sheet renders inside the Composer's <form>; Enter (or the
+            // iOS keyboard's "Search" key) would otherwise submit the post.
+            onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault() }}
             className="w-full px-3 py-2 border border-stone-300 dark:border-stone-700 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-stone-900 bg-white dark:bg-stone-800 text-stone-900 dark:text-stone-100"
           />
         </div>

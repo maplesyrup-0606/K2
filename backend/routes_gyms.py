@@ -29,8 +29,9 @@ CLIMBING_WORDS = ('climb', 'boulder', 'bloc')
 CITY_COMPONENT_TYPES = ('locality', 'postal_town', 'administrative_area_level_3', 'sublocality_level_1')
 GYM_NAME_MAX = 120
 # Google place IDs are URL-safe base64; anything else could rewrite the
-# Places URL we call with our key.
-PLACE_ID_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,255}')
+# Places URL we call with our key. Google documents no maximum length and
+# publishes a 679-character example, so only the alphabet is checked.
+PLACE_ID_PATTERN = re.compile(r'[A-Za-z0-9_-]{1,2048}')
 
 
 class PlacesError(Exception):
@@ -110,14 +111,18 @@ def place_details(place_id, session_token=None):
         # Short form ("BC", "WA") reads better in a "Name (City, BC)" suffix.
         'region': component(('administrative_area_level_1',), key='shortText'),
         'country': component(('country',)),
+        'street': component(('route',)),
     }
 
 
-def unique_gym_name(name, city, region, country):
+def unique_gym_name(name, city, region, country, street=None):
     """Google's name if it's free, else disambiguated by city, then state,
-    then country. None when even the fullest form is taken."""
+    then country, and finally by street — two branches of one chain in the
+    same city share every other form. None when even that is taken."""
     location = [part for part in (city, region, country) if part]
     suffixes = [''] + [f' ({", ".join(location[:count])})' for count in range(1, len(location) + 1)]
+    if street and city:
+        suffixes.append(f' ({street}, {city})')
     candidates = [f'{name[:GYM_NAME_MAX - len(suffix)].rstrip()}{suffix}' for suffix in suffixes]
     taken = {row.name for row in Gym.query.with_entities(Gym.name).filter(Gym.name.in_(candidates))}
     return next((candidate for candidate in candidates if candidate not in taken), None)
@@ -127,8 +132,15 @@ def _is_favorite(gym):
     return db.session.get(FavoriteGym, (current_user.id, gym.id)) is not None
 
 
+def _json_body():
+    """The request's JSON object, or {} — a JSON list/string/number body
+    would otherwise AttributeError on .get and 500."""
+    data = request.get_json(silent=True)
+    return data if isinstance(data, dict) else {}
+
+
 def _session_token():
-    token = request.args.get('session') or (request.get_json(silent=True) or {}).get('session')
+    token = request.args.get('session') or _json_body().get('session')
     return token if isinstance(token, str) and 0 < len(token) <= 64 else None
 
 
@@ -186,20 +198,28 @@ def search_gyms():
         return {'error': error.message}, error.status
 
     # Flag places that are already gyms here, so picking one just selects it.
+    # The full payload rides along because the picker's gym list was loaded
+    # when the composer opened — a gym someone else added since isn't in it,
+    # and selecting a bare id the UI can't name shows "Select a gym".
     existing = {
-        gym.place_id: gym.id
+        gym.place_id: gym
         for gym in Gym.query.filter(Gym.place_id.in_([result['place_id'] for result in results]))
     }
     for result in results:
-        result['gym_id'] = existing.get(result['place_id'])
+        gym = existing.get(result['place_id'])
+        result['gym_id'] = gym.id if gym else None
+        result['gym'] = gym_payload(gym, is_favorite=_is_favorite(gym)) if gym else None
     return {'results': results}
 
 
 @gyms_bp.route('/api/gyms', methods=['POST'])
 @login_required
-@limiter.limit('20 per day', key_func=_user_key)
+# Only a real add counts: without deduct_when the limiter charges before the
+# view runs, so a Google outage or twenty taps on already-added places would
+# lock the user out of adding gyms for the rest of the day.
+@limiter.limit('20 per day', key_func=_user_key, deduct_when=lambda response: response.status_code == 201)
 def add_gym():
-    data = request.get_json(silent=True) or {}
+    data = _json_body()
     place_id = data.get('place_id')
     if not isinstance(place_id, str) or not PLACE_ID_PATTERN.fullmatch(place_id):
         return {'error': 'place_id is required'}, 400
@@ -218,7 +238,9 @@ def add_gym():
     # Two tries: a commit can lose a race for the same place (return it) or
     # for the same name (pick the next free form and try again).
     for _ in range(2):
-        name = unique_gym_name(details['name'], details['city'], details['region'], details['country'])
+        name = unique_gym_name(
+            details['name'], details['city'], details['region'], details['country'], details['street'],
+        )
         if name is None:
             return {'error': 'A gym with that name already exists'}, 409
         gym = Gym(
