@@ -59,6 +59,14 @@ export async function subscribeToPush() {
       endpoint: json.endpoint,
       keys: json.keys,
     })
+    if (!res.ok) {
+      // The server refused the endpoint (e.g. a push host it doesn't
+      // recognise). Undo the browser-side subscription too — otherwise the
+      // Profile toggle, which reads browser state, shows push as on while
+      // the server has no row and nothing will ever arrive.
+      console.error('[push] server rejected subscription:', res.status, res.data?.error, json.endpoint)
+      await subscription.unsubscribe()
+    }
     return res.ok
   } catch (err) {
     console.error('[push] subscribe failed:', err)

@@ -1,18 +1,19 @@
 import os
 import re
+import uuid
 from datetime import datetime, timezone, timedelta
 from difflib import SequenceMatcher
 
 from flask import Blueprint, request
 from flask_login import current_user, login_required
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 from sqlalchemy import func
 
 import app
 from extensions import db
 from models import User, Post, Follow, Notification, SocialLink
 from helpers import (
-    ALLOWED_MIMES,
+    validate_image_upload,
     iso_utc,
     user_payload,
     post_payload,
@@ -99,20 +100,17 @@ def update_avatar():
     if photo is None or photo.filename == '':
         return {'error': 'photo is required'}, 400
 
-    if photo.mimetype not in ALLOWED_MIMES:
-        return {'error': 'photo must be jpeg, png, or webp'}, 400
-
-    try:
-        with Image.open(photo.stream) as img:
-            img.verify()
-    except (UnidentifiedImageError, OSError):
-        return {'error': 'photo is not a valid image'}, 400
-
-    photo.stream.seek(0)
+    photo_error = validate_image_upload(photo)
+    if photo_error:
+        return {'error': photo_error}, 400
 
     user_dir = os.path.join(app.MEDIA_DIR, str(current_user.id))
     os.makedirs(user_dir, exist_ok=True)
-    avatar_disk = os.path.join(user_dir, 'avatar.jpg')
+    # A fresh uuid per upload rather than a fixed avatar.jpg: /media/ is
+    # public and cached for a year as immutable, so a stable per-user path
+    # was both enumerable by user id and showed stale avatars after a change.
+    filename = f"avatar-{uuid.uuid4().hex}.jpg"
+    avatar_disk = os.path.join(user_dir, filename)
 
     with Image.open(photo.stream) as img:
         img = ImageOps.exif_transpose(img)
@@ -120,10 +118,25 @@ def update_avatar():
         img.thumbnail((400, 400), Image.LANCZOS)
         img.save(avatar_disk, format='JPEG', quality=85, optimize=True)
 
-    current_user.avatar_url = f"/media/{current_user.id}/avatar.jpg"
+    _remove_uploaded_avatar(current_user)
+    current_user.avatar_url = f"/media/{current_user.id}/{filename}"
     current_user.profile_customized = True
     db.session.commit()
     return user_payload(current_user)
+
+
+def _remove_uploaded_avatar(user):
+    """Deletes the user's current avatar file if it is one we stored (as
+    opposed to a Google profile picture URL). Covers the legacy fixed
+    avatar.jpg path as well as uuid-named ones."""
+    own_prefix = f"/media/{user.id}/"
+    if not user.avatar_url or not user.avatar_url.startswith(own_prefix):
+        return
+    relative_path = user.avatar_url[len('/media/'):]
+    try:
+        os.remove(os.path.join(app.MEDIA_DIR, relative_path))
+    except OSError:
+        pass
 
 
 @users_bp.route('/api/users/<username>', methods=['GET'])

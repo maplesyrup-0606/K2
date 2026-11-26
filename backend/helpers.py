@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask import current_app
 from flask_login import current_user
 from itsdangerous import URLSafeTimedSerializer
+from PIL import Image, UnidentifiedImageError
 from pywebpush import webpush, WebPushException
 
 from emailer import run_in_background
@@ -240,6 +241,30 @@ ALLOWED_MIMES = {
     'image/png':  '.png',
     'image/webp': '.webp',
 }
+# Decoding is what costs memory (~3 bytes/pixel) and uploads are re-encoded
+# on the request thread, so cap pixels well below Pillow's own bomb threshold
+# (which only raises at ~179M pixels, and as DecompressionBombError rather
+# than the OSError the old verify()-only checks caught).
+MAX_UPLOAD_PIXELS = 25_000_000
+
+
+def validate_image_upload(photo):
+    """Shared by post photos, avatars and feedback screenshots. Returns an
+    error string, or None when the upload is a decodable image within the
+    pixel budget; leaves the stream rewound for the caller to re-open."""
+    if photo.mimetype not in ALLOWED_MIMES:
+        return 'photo must be jpeg, png, or webp'
+    try:
+        with Image.open(photo.stream) as image:
+            if image.width * image.height > MAX_UPLOAD_PIXELS:
+                return 'photo is too large — try a smaller image'
+            # load() decodes the pixels, unlike verify(), so truncated or
+            # corrupt files fail here as a 400 instead of in the re-encode.
+            image.load()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
+        return 'photo is not a valid image'
+    photo.stream.seek(0)
+    return None
 
 def gym_payload(gym, is_favorite=False):
     return {

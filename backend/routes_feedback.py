@@ -6,12 +6,12 @@ from datetime import datetime, timedelta, timezone
 import requests
 from flask import Blueprint, request
 from flask_login import current_user, login_required
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 import app
 from emailer import run_in_background
 from extensions import db, limiter
-from helpers import ALLOWED_MIMES
+from helpers import validate_image_upload
 from models import Feedback
 
 feedback_bp = Blueprint('feedback', __name__)
@@ -19,9 +19,6 @@ feedback_bp = Blueprint('feedback', __name__)
 CATEGORIES = ('bug', 'idea', 'confusing', 'other')
 MAX_MESSAGE_LENGTH = 2000
 MAX_PHOTOS = 3
-# Decoding is what costs memory (~3 bytes/pixel) and the app runs one gunicorn
-# worker, so cap pixels well below Pillow's own bomb threshold.
-MAX_PHOTO_PIXELS = 25_000_000
 FEEDBACK_MEDIA_SUBDIR = 'feedback'
 # Apps Script cold-starts and uploads to Drive can take 10s+; this runs on a
 # background thread, so waiting longer costs nothing.
@@ -121,18 +118,9 @@ def _validate_photos(photos):
     if len(photos) > MAX_PHOTOS:
         return f'at most {MAX_PHOTOS} photos'
     for photo in photos:
-        if photo.mimetype not in ALLOWED_MIMES:
-            return 'photos must be jpeg, png, or webp'
-        try:
-            with Image.open(photo.stream) as image:
-                if image.width * image.height > MAX_PHOTO_PIXELS:
-                    return 'a photo is too large — try a smaller image'
-                # load() decodes the pixels, unlike verify(), so truncated or
-                # corrupt files fail here as a 400 instead of in _save_photo.
-                image.load()
-        except (UnidentifiedImageError, OSError, SyntaxError, ValueError, Image.DecompressionBombError):
-            return 'a photo is not a valid image'
-        photo.stream.seek(0)
+        photo_error = validate_image_upload(photo)
+        if photo_error:
+            return f'a {photo_error}'
     return None
 
 

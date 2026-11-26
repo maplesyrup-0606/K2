@@ -1,12 +1,10 @@
-"""SMTP email sending, shared by the auth blueprint (verification/reset
-links) and the admin blueprint (invites, until that's removed). Extracted
-verbatim from routes_admin.py's former _send_email — no behavior change.
+"""SMTP email sending, shared by the auth blueprint (verification/reset/
+welcome links) and the invites blueprint.
 
-send_email() is called synchronously from request handlers (signup, login,
-forgot-password, resend-verification) and the app runs a single gunicorn
-worker (-w 1, see Dockerfile) — a slow/unreachable SMTP server blocks the
-entire app for every user, bounded to ~10s by the timeout below. Known,
-accepted tradeoff for now; see memory project_auth_overhaul_followups."""
+Every caller dispatches through run_in_background(), so a slow or
+unreachable SMTP server (bounded to ~10s by the timeout below) never holds a
+request thread. send_email() swallows its own errors and only prints them —
+there is no retry and no UI feedback beyond "didn't get it? resend"."""
 import os
 import smtplib
 import threading

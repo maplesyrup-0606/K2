@@ -23,7 +23,7 @@ def make_gym(db, name='Test Gym'):
     return gym
 
 
-def make_subscription(db, user, endpoint='https://push.example.com/abc'):
+def make_subscription(db, user, endpoint='https://fcm.googleapis.com/fcm/send/abc'):
     sub = PushSubscription(user_id=user.id, endpoint=endpoint, p256dh='p256dh-key', auth='auth-key')
     db.session.add(sub)
     db.session.commit()
@@ -32,7 +32,7 @@ def make_subscription(db, user, endpoint='https://push.example.com/abc'):
 
 def test_subscribe_requires_login(client, db):
     assert client.post('/api/push/subscribe', json={
-        'endpoint': 'https://push.example.com/abc',
+        'endpoint': 'https://fcm.googleapis.com/fcm/send/abc',
         'keys': {'p256dh': 'p', 'auth': 'a'},
     }).status_code == 401
 
@@ -42,12 +42,12 @@ def test_subscribe_creates_row(client, db):
     login(client, alice)
 
     res = client.post('/api/push/subscribe', json={
-        'endpoint': 'https://push.example.com/abc',
+        'endpoint': 'https://fcm.googleapis.com/fcm/send/abc',
         'keys': {'p256dh': 'p', 'auth': 'a'},
     })
     assert res.status_code == 200
     assert res.get_json()['subscribed'] is True
-    sub = PushSubscription.query.filter_by(endpoint='https://push.example.com/abc').first()
+    sub = PushSubscription.query.filter_by(endpoint='https://fcm.googleapis.com/fcm/send/abc').first()
     assert sub is not None
     assert sub.user_id == alice.id
 
@@ -56,7 +56,7 @@ def test_subscribe_missing_fields_rejected(client, db):
     alice = make_user(db)
     login(client, alice)
 
-    res = client.post('/api/push/subscribe', json={'endpoint': 'https://push.example.com/abc'})
+    res = client.post('/api/push/subscribe', json={'endpoint': 'https://fcm.googleapis.com/fcm/send/abc'})
     assert res.status_code == 400
     assert PushSubscription.query.count() == 0
 
@@ -64,7 +64,7 @@ def test_subscribe_missing_fields_rejected(client, db):
 def test_subscribe_same_endpoint_upserts_not_duplicates(client, db):
     alice = make_user(db, username='alice', email='alice@example.com')
     bob = make_user(db, username='bob', email='bob@example.com')
-    endpoint = 'https://push.example.com/shared-device'
+    endpoint = 'https://fcm.googleapis.com/fcm/send/shared-device'
 
     login(client, alice)
     client.post('/api/push/subscribe', json={'endpoint': endpoint, 'keys': {'p256dh': 'p1', 'auth': 'a1'}})
@@ -83,13 +83,13 @@ def test_unsubscribe_deletes_and_is_idempotent(client, db):
     login(client, alice)
     make_subscription(db, alice)
 
-    res = client.delete('/api/push/subscribe', json={'endpoint': 'https://push.example.com/abc'})
+    res = client.delete('/api/push/subscribe', json={'endpoint': 'https://fcm.googleapis.com/fcm/send/abc'})
     assert res.status_code == 200
     assert res.get_json()['subscribed'] is False
     assert PushSubscription.query.count() == 0
 
     # Deleting again (already gone) is still a 200, not an error.
-    res = client.delete('/api/push/subscribe', json={'endpoint': 'https://push.example.com/abc'})
+    res = client.delete('/api/push/subscribe', json={'endpoint': 'https://fcm.googleapis.com/fcm/send/abc'})
     assert res.status_code == 200
 
 
@@ -105,8 +105,8 @@ def test_public_key_reflects_env(client, db, monkeypatch):
 
 def test_send_push_calls_webpush_per_subscription(db, inline_push, monkeypatch):
     alice = make_user(db)
-    make_subscription(db, alice, endpoint='https://push.example.com/one')
-    make_subscription(db, alice, endpoint='https://push.example.com/two')
+    make_subscription(db, alice, endpoint='https://fcm.googleapis.com/fcm/send/one')
+    make_subscription(db, alice, endpoint='https://fcm.googleapis.com/fcm/send/two')
 
     calls = []
     monkeypatch.setattr(helpers, 'webpush', lambda **kwargs: calls.append(kwargs))
@@ -114,7 +114,7 @@ def test_send_push_calls_webpush_per_subscription(db, inline_push, monkeypatch):
     helpers.send_push(alice.id, title='Hi', body='There', tag='t', url='/posts/1')
     assert len(calls) == 2
     assert calls[0]['subscription_info']['endpoint'] in (
-        'https://push.example.com/one', 'https://push.example.com/two',
+        'https://fcm.googleapis.com/fcm/send/one', 'https://fcm.googleapis.com/fcm/send/two',
     )
 
 

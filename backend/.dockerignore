@@ -1,5 +1,9 @@
 .venv
 dev.db
+app.db
+*.db
+*.db-wal
+*.db-shm
 .env
 *.crt
 *.key

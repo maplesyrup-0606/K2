@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from PIL import Image
 
+import helpers
 import routes_feedback
 from extensions import limiter
 from conftest import make_user, login
@@ -253,7 +254,7 @@ def test_resync_reports_rows_that_still_fail(client, db, monkeypatch):
 
 
 def test_rejects_oversized_image(client, db, monkeypatch, feedback_media_dir):
-    monkeypatch.setattr(routes_feedback, 'MAX_PHOTO_PIXELS', 100)
+    monkeypatch.setattr(helpers, 'MAX_UPLOAD_PIXELS', 100)
     login(client, make_user(db))
     response = submit(client, photos=[png_upload()])  # 40x30 = 1200 pixels
     assert response.status_code == 400

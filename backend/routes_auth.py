@@ -2,7 +2,11 @@ import json
 import os
 from datetime import timedelta
 
-from flask import Blueprint, url_for, redirect, request
+import requests
+from authlib.integrations.base_client import OAuthError
+from authlib.integrations.base_client.errors import MismatchingStateError
+from authlib.jose.errors import JoseError
+from flask import Blueprint, current_app, url_for, redirect, request
 from flask_login import current_user, login_user, login_required, logout_user
 from flask_limiter.util import get_remote_address
 from itsdangerous import BadSignature, SignatureExpired
@@ -15,9 +19,43 @@ from helpers import (
     make_email_verify_token, read_email_verify_token,
     make_password_reset_token, read_password_reset_token,
 )
-from emailer import send_verification_email, send_password_reset_email, send_welcome_email
+from emailer import (
+    send_verification_email, send_password_reset_email, send_welcome_email,
+    run_in_background,
+)
 
 auth_bp = Blueprint('auth', __name__)
+
+
+# Provider error codes that mean the user backed out, as opposed to
+# something being wrong on our side or the provider's.
+OAUTH_CANCEL_CODES = {'access_denied', 'user_cancelled_authorize', 'consent_required', 'interaction_required'}
+# Everything a provider round-trip can raise: Authlib's own OAuthError
+# family (incl. MismatchingStateError), id_token verification failures
+# (JoseError — NOT an OAuthError subclass), and transport errors from the
+# token/JWKS fetches under the 10s default_timeout.
+OAUTH_ROUND_TRIP_ERRORS = (OAuthError, JoseError, requests.RequestException)
+
+
+def _back_to_login(reason):
+    return redirect(f'{FRONTEND_URL}/login?error={reason}')
+
+
+def _oauth_failed(provider, error):
+    """A provider callback that didn't produce a usable identity. Used to
+    bubble up as a bare Werkzeug 500 page mid-login (seen live in prod logs
+    as `OAuthError: access_denied`). Classify so the UI can tell "you
+    cancelled" from "something broke", and log the real error so an expired
+    APPLE_CLIENT_SECRET or a redirect_uri mismatch is visible to us rather
+    than disguised as a stream of user cancellations."""
+    if isinstance(error, MismatchingStateError):
+        reason = 'oauth_state'
+    elif isinstance(error, OAuthError) and error.error in OAUTH_CANCEL_CODES:
+        reason = 'oauth_cancelled'
+    else:
+        reason = 'oauth_failed'
+    current_app.logger.warning('%s sign-in failed (%s): %r', provider, reason, error)
+    return _back_to_login(reason)
 
 
 def _request_email():
@@ -82,7 +120,7 @@ def _oauth_login(sub_field, sub, email, display_name, avatar_url):
 
         db.session.commit()
         if send_welcome:
-            send_welcome_email(email)
+            run_in_background(send_welcome_email, email)
 
     login_user(user, remember=True, duration=timedelta(days=90))
     return user
@@ -96,8 +134,14 @@ def google_login():
 
 @auth_bp.route('/api/auth/google/callback')
 def google_callback():
-    token = oauth.google.authorize_access_token()
-    user_info = token.get('userinfo')
+    try:
+        token = oauth.google.authorize_access_token()
+    except OAUTH_ROUND_TRIP_ERRORS as error:
+        return _oauth_failed('google', error)
+    user_info = token.get('userinfo') or {}
+    if not user_info.get('sub') or not user_info.get('email'):
+        current_app.logger.warning('google sign-in returned no sub/email: %s', sorted(user_info))
+        return _back_to_login('oauth_no_email')
     _oauth_login(
         'google_sub', user_info['sub'], user_info['email'],
         user_info.get('name'), user_info.get('picture'),
@@ -117,9 +161,20 @@ def apple_callback():
     # by response_mode=form_post whenever scope includes name/email), not a
     # GET redirect like Google's — untested against a real Apple Developer
     # account; see the plan's flagged SameSite/Lax risk before shipping.
-    token = oauth.apple.authorize_access_token()
-    claims = oauth.apple.parse_id_token(token)  # verifies signature+audience via Apple's JWKS
+    try:
+        token = oauth.apple.authorize_access_token()
+    except OAUTH_ROUND_TRIP_ERRORS as error:
+        return _oauth_failed('apple', error)
+    # authorize_access_token() has already verified the id_token's signature
+    # and audience against Apple's JWKS and exposed its claims as 'userinfo'
+    # (same as Google). The previous explicit parse_id_token(token) call was
+    # both redundant and broken: Authlib 1.4 requires a `nonce` argument, so
+    # it raised TypeError on every real Apple sign-in.
+    claims = token.get('userinfo') or {}
     email = claims.get('email')
+    if not claims.get('sub') or not email:
+        current_app.logger.warning('apple sign-in returned no sub/email: %s', sorted(claims))
+        return _back_to_login('oauth_no_email')
 
     # Apple only includes the user's name on the FIRST authorization ever,
     # as a separate 'user' form field (not in the id_token) — must capture
@@ -178,7 +233,7 @@ def signup():
         existing.password_hash = generate_password_hash(password)
         existing.display_name = display_name or existing.display_name
         db.session.commit()
-        send_verification_email(existing.email, make_email_verify_token(existing))
+        run_in_background(send_verification_email, existing.email, make_email_verify_token(existing))
         return {'ok': True}, 200
 
     user = User(
@@ -190,7 +245,7 @@ def signup():
     )
     db.session.add(user)
     db.session.commit()
-    send_verification_email(user.email, make_email_verify_token(user))
+    run_in_background(send_verification_email, user.email, make_email_verify_token(user))
     return {'ok': True}, 201
 
 
@@ -236,7 +291,7 @@ def resend_verification():
     email = _request_email()
     user = User.query.filter_by(email=email).first()
     if user is not None and not user.email_verified and user.password_hash is not None:
-        send_verification_email(user.email, make_email_verify_token(user))
+        run_in_background(send_verification_email, user.email, make_email_verify_token(user))
     # Always the same response — don't leak whether the email exists.
     return {'ok': True}
 
@@ -247,7 +302,7 @@ def forgot_password():
     email = _request_email()
     user = User.query.filter_by(email=email).first()
     if user is not None and user.password_hash is not None:
-        send_password_reset_email(user.email, make_password_reset_token(user))
+        run_in_background(send_password_reset_email, user.email, make_password_reset_token(user))
     # Always the same response — don't leak whether the email exists.
     return {'ok': True}
 

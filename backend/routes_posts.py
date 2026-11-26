@@ -5,7 +5,7 @@ from datetime import datetime, timezone
 
 from flask import Blueprint, request
 from flask_login import current_user, login_required
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, ImageOps
 
 import app
 from extensions import db
@@ -14,7 +14,7 @@ from helpers import (
     GRADE_RANGES,
     VALID_OUTCOMES,
     VALID_ATTEMPTS,
-    ALLOWED_MIMES,
+    validate_image_upload,
     to_utc,
     local_day,
     valid_timezone,
@@ -86,16 +86,9 @@ def create_post():
     if photo is None or photo.filename == '':
         return {'error': 'photo is required'}, 400
 
-    if photo.mimetype not in ALLOWED_MIMES:
-        return {'error' : 'photo must be jpeg, png, or webp'}, 400
-
-    try:
-        with Image.open(photo.stream) as img:
-            img.verify()
-    except (UnidentifiedImageError, OSError):
-        return {'error': 'photo is not a valid image'}, 400
-
-    photo.stream.seek(0)
+    photo_error = validate_image_upload(photo)
+    if photo_error:
+        return {'error': photo_error}, 400
 
     filename = f"{uuid.uuid4().hex}.jpg"
     user_dir = os.path.join(app.MEDIA_DIR, str(current_user.id))

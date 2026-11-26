@@ -3,8 +3,15 @@ import socket
 
 from dotenv import load_dotenv
 from flask import Flask
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_cors import CORS
+
+# Before any local import: helpers.py and emailer.py read FRONTEND_URL from
+# the environment at import time, so loading .env after them (as this file
+# used to) silently left every emailed link pointing at localhost whenever
+# the process wasn't launched through docker-compose's `environment:` block.
+load_dotenv()
 
 # This host advertises IPv6 addresses but outbound IPv6 to the internet is a
 # black hole (SYN sent, nothing ever comes back — confirmed live: `curl -6`
@@ -23,8 +30,16 @@ socket.getaddrinfo = _ipv4_only_getaddrinfo
 from extensions import db, migrate, login_manager, oauth, limiter
 from helpers import FRONTEND_URL
 
-load_dotenv()
 app = Flask(__name__)
+# Exactly one trusted hop: nginx. It resolves the real client address itself
+# (realip from the Funnel hop, see nginx.conf) and OVERWRITES
+# X-Forwarded-For with a single value, so the last entry is always nginx's
+# verdict. History: nginx used to append to the header Funnel had already
+# set, leaving two entries; ProxyFix took the last one — the docker bridge —
+# so every request shared one remote_addr and every per-IP rate limit
+# (signup 5/h, resend-verification 3/h, ...) was one bucket for the whole
+# app. Trusting two hops here instead would let anyone reaching nginx
+# directly on :8080 spoof their address with a hand-made two-entry header.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1, x_for=1)
 
 CORS(
@@ -35,6 +50,10 @@ CORS(
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 app.config['SECRET_KEY'] = os.getenv("FLASK_SECRET_KEY")
+if not app.config['SECRET_KEY']:
+    # Without this the app boots fine and then 500s on the first login
+    # (itsdangerous can't sign with None) — fail at startup instead.
+    raise RuntimeError('FLASK_SECRET_KEY is not set')
 # K2_DATABASE_URI must be honored here: Flask-SQLAlchemy 3.x creates the
 # engine at SQLAlchemy(app) time, so config changes after import are ignored.
 # Tests rely on this env var to avoid touching the real app.db.
@@ -42,6 +61,14 @@ app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv(
     'K2_DATABASE_URI', f'sqlite:///{os.path.join(BASE_DIR, 'app.db')}'
 )
 app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+# Background threads (push sends, feedback forwarding) commit alongside
+# request threads, and gunicorn runs threaded workers now. pysqlite's
+# default 5s busy timeout was the only thing between that and "database is
+# locked" errors. WAL mode would help more, but docker-compose bind-mounts
+# app.db as a single file, so WAL's -wal/-shm sidecars would live in the
+# container's throwaway layer — revisit once the DB moves to a directory
+# mount or off this host.
+app.config['SQLALCHEMY_ENGINE_OPTIONS'] = {'connect_args': {'timeout': 15}}
 app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 app.config['SESSION_COOKIE_HTTPONLY'] = True
 app.config['SESSION_COOKIE_SECURE'] = True
@@ -94,6 +121,33 @@ oauth.register(
 @login_manager.user_loader
 def load_user(user_id):
     return db.session.get(User, int(user_id))
+
+
+@login_manager.unauthorized_handler
+def unauthorized():
+    return {'error': 'login required'}, 401
+
+
+# Clients render `error` verbatim, so framework-generated descriptions that
+# read like internals ("5 per 1 hour", "The data value transmitted exceeds
+# the capacity limit.") get human wording here, once, instead of per view.
+FRIENDLY_HTTP_ERRORS = {
+    413: 'That upload is too large.',
+    429: 'Too many attempts — try again later.',
+}
+
+
+@app.errorhandler(HTTPException)
+def handle_http_exception(error):
+    """Every API consumer speaks JSON, but Werkzeug's default error pages are
+    HTML — the web client got away with it only because api.js swallows a
+    failed res.json(). Native clients need a real body. This covers 401 from
+    login_required, 404/405 routing, 413 from MAX_CONTENT_LENGTH, 429 from
+    flask-limiter, and the 500 Flask wraps unhandled exceptions in (outside
+    TESTING/DEBUG, where they propagate so tests see the traceback). Flask
+    has already logged the traceback for 500s before calling this."""
+    message = FRIENDLY_HTTP_ERRORS.get(error.code) or error.description or error.name
+    return {'error': message}, error.code
 
 
 from routes_health import health_bp

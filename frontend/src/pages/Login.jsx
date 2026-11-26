@@ -12,6 +12,23 @@ const OAuthButton = ({ href, children }) => (
   </a>
 )
 
+// The backend's OAuth callbacks redirect here with ?error=<reason> when a
+// provider round-trip fails (user cancelled, no email on the account) instead
+// of showing a server error page mid-login.
+const OAUTH_ERROR_MESSAGES = {
+  oauth_cancelled: 'Sign-in was cancelled. Try again when you’re ready.',
+  oauth_no_email: 'That account didn’t share an email address, which K2 needs.',
+  oauth_state: 'Sign-in didn’t complete — please try again.',
+  oauth_failed: 'Sign-in failed on the provider’s side. Try again in a moment.',
+}
+
+function initialErrorFromUrl() {
+  const reason = new URLSearchParams(window.location.search).get('error')
+  // hasOwn, not a bare lookup: ?error=__proto__ would otherwise resolve to
+  // Object.prototype, and rendering an object as a React child crashes the page.
+  return reason && Object.hasOwn(OAUTH_ERROR_MESSAGES, reason) ? OAUTH_ERROR_MESSAGES[reason] : ''
+}
+
 export default function Login() {
   // 'login' | 'signup' | 'forgot-password' | 'pending-verification' | 'reset-sent'
   const [mode, setMode] = useState('login')
@@ -19,7 +36,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
-  const [error, setError] = useState('')
+  const [error, setError] = useState(initialErrorFromUrl)
   const [submitting, setSubmitting] = useState(false)
 
   const resetFormError = () => setError('')

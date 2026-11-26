@@ -11,8 +11,7 @@ def _fake_claims(sub, email):
 
 def test_new_user_created_on_first_apple_login(client, db):
     with patch('routes_auth.oauth') as mock_oauth:
-        mock_oauth.apple.authorize_access_token.return_value = {}
-        mock_oauth.apple.parse_id_token.return_value = _fake_claims('apple-sub-1', 'alice@example.com')
+        mock_oauth.apple.authorize_access_token.return_value = {'userinfo': _fake_claims('apple-sub-1', 'alice@example.com')}
         r = client.post(
             '/api/auth/apple/callback',
             data={'user': json.dumps({'name': {'firstName': 'Alice', 'lastName': 'A'}})},
@@ -28,8 +27,7 @@ def test_new_user_created_on_first_apple_login(client, db):
 
 def test_apple_login_without_name_field_falls_back_to_email(client, db):
     with patch('routes_auth.oauth') as mock_oauth:
-        mock_oauth.apple.authorize_access_token.return_value = {}
-        mock_oauth.apple.parse_id_token.return_value = _fake_claims('apple-sub-2', 'bob@example.com')
+        mock_oauth.apple.authorize_access_token.return_value = {'userinfo': _fake_claims('apple-sub-2', 'bob@example.com')}
         r = client.post('/api/auth/apple/callback', data={})
     assert r.status_code == 302
     user = User.query.filter_by(email='bob@example.com').first()
@@ -42,8 +40,7 @@ def test_existing_apple_sub_logs_in_without_duplicate(client, db):
     db.session.commit()
 
     with patch('routes_auth.oauth') as mock_oauth:
-        mock_oauth.apple.authorize_access_token.return_value = {}
-        mock_oauth.apple.parse_id_token.return_value = _fake_claims('apple-sub-carol', 'carol@example.com')
+        mock_oauth.apple.authorize_access_token.return_value = {'userinfo': _fake_claims('apple-sub-carol', 'carol@example.com')}
         r = client.post('/api/auth/apple/callback', data={})
     assert r.status_code == 302
     assert User.query.filter_by(email='carol@example.com').count() == 1
@@ -55,10 +52,9 @@ def test_apple_login_links_unverified_password_placeholder(client, db):
               password='attacker-password', email_verified=False, google_sub=None)
 
     with patch('routes_auth.oauth') as mock_oauth:
-        mock_oauth.apple.authorize_access_token.return_value = {}
-        mock_oauth.apple.parse_id_token.return_value = _fake_claims(
+        mock_oauth.apple.authorize_access_token.return_value = {'userinfo': _fake_claims(
             'apple-sub-teammate', 'teammate@example.com'
-        )
+        )}
         r = client.post('/api/auth/apple/callback', data={})
 
     assert r.status_code == 302

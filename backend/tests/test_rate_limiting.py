@@ -10,5 +10,8 @@ def test_login_rate_limit_enforced(app, client, db):
                 'email': 'ratelimit@example.com', 'password': 'wrongpass',
             })
         assert last.status_code == 429
+        # Human wording, not flask-limiter's "10 per 1 minute" — clients
+        # render this string verbatim.
+        assert last.get_json() == {'error': 'Too many attempts — try again later.'}
     finally:
         app.config['RATELIMIT_ENABLED'] = False
