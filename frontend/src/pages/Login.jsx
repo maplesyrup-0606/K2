@@ -4,6 +4,8 @@ import { api } from '../api'
 import Button from '../components/Button'
 import FormField from '../components/FormField'
 import { SUPPORT_EMAIL } from '../lib/legal'
+import { isNative, platform } from '../lib/native'
+import { setAuthToken } from '../lib/authToken'
 
 function LegalLinks() {
   return (
@@ -69,9 +71,14 @@ export default function Login() {
     e.preventDefault()
     resetFormError()
     setSubmitting(true)
-    const { ok, status, data } = await api.login(email, password)
+    // The native shells can't use the session cookie across origins, so they
+    // ask for a bearer token and keep it on the device (lib/authToken).
+    const { ok, status, data } = await api.login(
+      email, password, isNative ? { issueToken: true, client: platform } : {},
+    )
     setSubmitting(false)
     if (ok) {
+      if (data?.token) setAuthToken(data.token)
       // No AuthContext — App.jsx re-fetches /api/auth/me on mount, so a full
       // navigation is how the rest of the SPA learns about the new session
       // (mirrors how the Google OAuth redirect flow already works).

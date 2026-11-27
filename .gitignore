@@ -2,6 +2,8 @@
 **/.env
 **/.env.*
 !**/.env.example
+# Public build-time values for the Capacitor builds (API origin, app version).
+!frontend/.env.native
 
 # Tooling / editors
 **/.claude

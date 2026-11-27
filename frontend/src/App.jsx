@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react'
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
+import { useEffect, useRef, useState } from 'react'
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api, UPDATE_REQUIRED_EVENT } from './api'
+import { attachNativeShell } from './lib/native'
 import { Terms, Privacy, DeleteAccountInfo } from './pages/Legal'
 import { SUPPORT_EMAIL } from './lib/legal'
 import { useAsyncEffect } from './lib/useAsyncEffect'
@@ -21,6 +22,30 @@ import VerifyEmail from './pages/VerifyEmail'
 import ResetPassword from './pages/ResetPassword'
 import BottomNav from './components/BottomNav'
 import EnableNotificationsPrompt from './components/EnableNotificationsPrompt'
+
+// Lives inside the router so the native shell (deep links, Android back) can
+// drive navigation. Renders nothing; a no-op on the web.
+function NativeBridge() {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const locationRef = useRef(location)
+  useEffect(() => {
+    locationRef.current = location
+  }, [location])
+  useEffect(() => {
+    let cleanup = () => {}
+    let cancelled = false
+    attachNativeShell({ navigate, getLocation: () => locationRef.current }).then((detach) => {
+      if (cancelled) detach()
+      else cleanup = detach
+    })
+    return () => {
+      cancelled = true
+      cleanup()
+    }
+  }, [navigate])
+  return null
+}
 
 export default function App() {
   // me === undefined: still loading
@@ -77,6 +102,7 @@ export default function App() {
 
   return (
     <BrowserRouter>
+      <NativeBridge />
       <Routes>
         <Route
           path="/login"
