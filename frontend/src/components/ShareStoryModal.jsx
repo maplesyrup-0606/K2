@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { renderStoryCard } from '../lib/instagramStory'
+import { isNative } from '../lib/native'
+import { looksLikeCancel, shareImageNatively } from '../lib/nativeShare'
 import Modal from './Modal'
 
 export default function ShareStoryModal({ post, onClose }) {
@@ -32,6 +34,21 @@ export default function ShareStoryModal({ post, onClose }) {
   async function handleShare() {
     const blob = blobRef.current
     if (!blob) return
+
+    if (isNative) {
+      // Download links don't work in a web view, so there's no fallback
+      // here: a dismissed sheet is fine, anything else shows the error state.
+      try {
+        await shareImageNatively(blob, 'k2-climb.png')
+      } catch (err) {
+        if (!looksLikeCancel(err)) {
+          console.error('[share] native share failed:', err)
+          setStatus('error')
+        }
+      }
+      return
+    }
+
     const file = new File([blob], 'k2-climb.png', { type: 'image/png' })
 
     if (shareSupported && (!navigator.canShare || navigator.canShare({ files: [file] }))) {
@@ -102,14 +119,18 @@ export default function ShareStoryModal({ post, onClose }) {
           >
             Share
           </button>
-          <button
-            type="button"
-            onClick={handleDownload}
-            disabled={status !== 'ready'}
-            className="w-full rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 py-2.5 text-sm font-medium disabled:opacity-50"
-          >
-            Download instead
-          </button>
+          {/* Download links don't work inside the native web view; the OS
+              share sheet there offers "Save Image" instead. */}
+          {!isNative && (
+            <button
+              type="button"
+              onClick={handleDownload}
+              disabled={status !== 'ready'}
+              className="w-full rounded-lg border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300 py-2.5 text-sm font-medium disabled:opacity-50"
+            >
+              Download instead
+            </button>
+          )}
         </div>
     </Modal>
   )

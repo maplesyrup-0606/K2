@@ -302,3 +302,37 @@ npm run cap:android      # open the Android Studio project
 - `frontend/.env.native` holds the API origin (`VITE_API_BASE_URL`) and the app version sent as `X-K2-Client-Version`. Keep the version in step with the native projects' version numbers.
 - App id: `com.k2bouldering.app`. Deep-link intent filters / associated domains are added once the public domain is final (needs the AASA and `assetlinks.json` files under `frontend/public/.well-known/`).
 - Inside the shell the service worker is not registered, the Android back button walks router history, deep links route through `lib/native.js`, and the status bar overlays the web view (pages pad with `env(safe-area-inset-*)`).
+
+### Running the iOS app in the Simulator (macOS)
+
+Requirements: Xcode 16+ with the iOS Simulator runtime, Node 22+ (`nvm use 22`). CocoaPods is not needed — the project uses Swift Package Manager.
+
+```bash
+git clone <repo> && cd K2/frontend          # or git pull on the store-readiness branch
+npm ci
+npm run build:native                         # bundles the web app and syncs it into ios/
+npm run cap:ios                              # opens ios/App/App.xcodeproj in Xcode
+```
+
+In Xcode: pick an iPhone simulator in the toolbar and press Run. First build takes a few minutes while SPM resolves the Capacitor packages.
+
+- To point the Simulator at a dev backend instead of prod, create `frontend/.env.native.local` with `VITE_API_BASE_URL=https://<your dev host>` before `build:native` (the Simulator shares the Mac's network and trusts its certificates; plain `http://localhost:5000` also works from the Simulator).
+- Sign in with Apple and Google sign-in need the Apple Developer account (capability + Services ID) and Google OAuth clients; until then use email/password in the Simulator.
+- Push needs `ios/App/App/GoogleService-Info.plist` from the Firebase project plus the Push Notifications capability; the app runs without them, the toggle just fails quietly.
+
+### Running the Android app in the emulator (Linux, no GUI needed)
+
+A JDK 21 and the Android SDK live under `~/.local` on the dev box (`~/.local/jdk21`, `~/.local/android-sdk`), installed without sudo. Build and run:
+
+```bash
+export JAVA_HOME=~/.local/jdk21 ANDROID_HOME=~/.local/android-sdk
+export PATH=~/.local/node22/bin:$JAVA_HOME/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH
+cd frontend && npm run build:native
+(cd android && ./gradlew assembleDebug)      # android/app/build/outputs/apk/debug/app-debug.apk
+emulator -avd k2 -no-window -no-audio -gpu swiftshader_indirect &
+adb wait-for-device && adb install -r android/app/build/outputs/apk/debug/app-debug.apk
+adb shell monkey -p com.k2bouldering.app 1   # launch
+adb exec-out screencap -p > shot.png         # look at it
+```
+
+Debug builds may talk to `http://10.0.2.2:5000` (the host's Flask dev server) thanks to `android/app/src/debug/res/xml/network_security_config.xml`; put that URL in `frontend/.env.native.local`. The emulator needs your user in the `kvm` group for hardware acceleration.
