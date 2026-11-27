@@ -47,6 +47,11 @@ export default defineConfig(({ mode }) => ({
   server: {
     host: '0.0.0.0',
     port: 5173,
+    // Vite's own CORS middleware answers preflights before the proxy runs,
+    // and it only knows localhost origins, so a POST from a native shell
+    // (capacitor://localhost) was being rejected before Flask ever saw it.
+    // Flask-CORS handles the allow-list; let every request through to it.
+    cors: false,
     allowedHosts: ['goon-pod.tail26570e.ts.net'],
     https: hasCerts ? {
       cert: fs.readFileSync(certFile),
