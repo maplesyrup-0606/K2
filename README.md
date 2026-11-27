@@ -201,6 +201,7 @@ Because the service worker caches aggressively, users may need to clear the site
 | `SUPPORT_EMAIL` | Contact shown by `/api/health`. Defaults to `k2bouldering@gmail.com` (also hard-coded in `frontend/src/lib/legal.js`) |
 | `GOOGLE_NATIVE_CLIENT_IDS` | Extra Google client ids accepted in native ID tokens (comma-separated, e.g. the iOS client id). `GOOGLE_CLIENT_ID` is always accepted |
 | `APPLE_NATIVE_CLIENT_ID` | Audience of native Sign in with Apple tokens — the iOS bundle id. Defaults to `com.k2bouldering.app` |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | Firebase service-account credentials (the JSON itself, or a path to the file) used to send push notifications to the native apps through FCM. Unset = native push silently skipped |
 
 Frontend build-time variables (`frontend/.env`, baked in by Vite):
 

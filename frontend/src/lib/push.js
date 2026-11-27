@@ -1,10 +1,17 @@
 import { api } from '../api'
+import { isNative } from './native'
+import { disableNativePush, enableNativePush, nativePushEnabled } from './nativePush'
 
+// Inside the Capacitor shell there is no service worker or PushManager;
+// notifications go through Firebase instead (lib/nativePush), and the app
+// is by definition "installed", so the add-to-home-screen hint never shows.
 export function isPushSupported() {
+  if (isNative) return true
   return 'serviceWorker' in navigator && 'PushManager' in window
 }
 
 export function isStandalone() {
+  if (isNative) return true
   return window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true
 }
 
@@ -21,6 +28,7 @@ function urlBase64ToUint8Array(base64) {
 // Reflects whatever the browser actually has, rather than a locally-cached
 // flag that can drift (permission revoked outside the app, etc).
 export async function getPushSubscriptionState() {
+  if (isNative) return nativePushEnabled()
   if (!isPushSupported()) return false
   try {
     const registration = await navigator.serviceWorker.ready
@@ -36,6 +44,7 @@ export async function getPushSubscriptionState() {
 // should just silently stay unsubscribed, not see an error. Still logs to
 // the console so a real bug doesn't disappear without a trace.
 export async function subscribeToPush() {
+  if (isNative) return enableNativePush()
   if (!isPushSupported()) return false
   try {
     // Must be the first awaited call after the click, with nothing before
@@ -75,6 +84,7 @@ export async function subscribeToPush() {
 }
 
 export async function unsubscribeFromPush() {
+  if (isNative) return disableNativePush()
   if (!isPushSupported()) return false
   try {
     const registration = await navigator.serviceWorker.ready

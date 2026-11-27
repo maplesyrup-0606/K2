@@ -26,6 +26,7 @@ from models import (
     FavoriteGym,
     Feedback,
     Follow,
+    NativePushToken,
     Notification,
     Plan,
     PlanAttendee,
@@ -145,7 +146,7 @@ def delete_user_records(user):
         media_paths.extend(feedback.photo_paths or [])
         db.session.delete(feedback)
 
-    for model in (EmailInvite, SocialLink, PushSubscription, FavoriteGym, ApiToken):
+    for model in (EmailInvite, SocialLink, PushSubscription, NativePushToken, FavoriteGym, ApiToken):
         column = model.inviter_id if model is EmailInvite else model.user_id
         model.query.filter(column == user_id).delete(synchronize_session=False)
 

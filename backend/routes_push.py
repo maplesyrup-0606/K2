@@ -1,11 +1,15 @@
 import os
+from datetime import datetime, timezone
 from urllib.parse import urlsplit
 
 from flask import Blueprint, request
 from flask_login import current_user, login_required
 
 from extensions import db
-from models import PushSubscription
+from models import NativePushToken, PushSubscription
+
+NATIVE_PLATFORMS = ('ios', 'android')
+NATIVE_TOKEN_MAX_LEN = 512
 
 push_bp = Blueprint('push', __name__)
 
@@ -75,6 +79,43 @@ def push_subscribe():
         existing.auth = auth
     db.session.commit()
     return {'subscribed': True}, 200
+
+
+@push_bp.route('/api/push/devices', methods=['POST'])
+@login_required
+def register_device():
+    """The native apps' counterpart to push_subscribe: an FCM registration
+    token for this install. A token already on file moves to the account
+    that just registered it (same phone, different sign-in)."""
+    data = request.get_json(silent=True) or {}
+    platform = data.get('platform')
+    token = data.get('token')
+    if platform not in NATIVE_PLATFORMS:
+        return {'error': f"platform must be one of: {', '.join(NATIVE_PLATFORMS)}"}, 400
+    if not isinstance(token, str) or not (1 <= len(token) <= NATIVE_TOKEN_MAX_LEN):
+        return {'error': 'token is required'}, 400
+
+    now = datetime.now(timezone.utc)
+    existing = NativePushToken.query.filter_by(token=token).first()
+    if existing is None:
+        db.session.add(NativePushToken(user_id=current_user.id, platform=platform, token=token))
+    else:
+        existing.user_id = current_user.id
+        existing.platform = platform
+        existing.last_seen_at = now
+    db.session.commit()
+    return {'registered': True}, 200
+
+
+@push_bp.route('/api/push/devices', methods=['DELETE'])
+@login_required
+def unregister_device():
+    data = request.get_json(silent=True) or {}
+    token = data.get('token')
+    if isinstance(token, str) and token:
+        NativePushToken.query.filter_by(token=token, user_id=current_user.id).delete(synchronize_session=False)
+        db.session.commit()
+    return {'registered': False}, 200
 
 
 @push_bp.route('/api/push/subscribe', methods=['DELETE'])

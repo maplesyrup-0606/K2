@@ -19,11 +19,12 @@ from PIL import Image, UnidentifiedImageError
 from pywebpush import webpush, WebPushException
 from sqlalchemy import select, union
 
+import fcm
 from emailer import run_in_background
 from extensions import db
 from models import (
     User, Post, SessionCover, Gym, Reaction, Follow, Notification, SocialLink, Comment,
-    PushSubscription, ApiToken, Block,
+    PushSubscription, NativePushToken, ApiToken, Block,
 )
 
 
@@ -450,6 +451,11 @@ def _send_push_sync(user_id, title, body, tag, url):
     # top-level `from app import app` here would be circular.
     from app import app as flask_app
     with flask_app.app_context():
+        # Native installs first (Firebase), then browsers (Web Push below).
+        native_tokens = NativePushToken.query.filter_by(user_id=user_id).all()
+        if native_tokens:
+            fcm.send_to_tokens(native_tokens, title, body, url=url, tag=tag)
+
         subscriptions = PushSubscription.query.filter_by(user_id=user_id).all()
         if not subscriptions:
             return

@@ -225,6 +225,17 @@ export const api = {
       method: 'DELETE',
       body: JSON.stringify({ endpoint }),
     }),
+  // Native apps: Firebase Cloud Messaging registration tokens.
+  registerDevice: (platform, token) =>
+    request('/api/push/devices', {
+      method: 'POST',
+      body: JSON.stringify({ platform, token }),
+    }),
+  unregisterDevice: (token) =>
+    request('/api/push/devices', {
+      method: 'DELETE',
+      body: JSON.stringify({ token }),
+    }),
   addGym: ({ name, city, country }) =>
     request('/api/admin/gyms', {
       method: 'POST',

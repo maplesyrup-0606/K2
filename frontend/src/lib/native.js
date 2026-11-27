@@ -58,9 +58,20 @@ export async function attachNativeShell({ navigate, getLocation }) {
     if (launch?.url) navigate(pathFromDeepLink(launch.url), { replace: true })
   }).catch(() => {})
 
+  // Notification taps and token rotation (Firebase). A missing Firebase
+  // config on this build must not break the rest of the shell.
+  let detachPush = () => {}
+  try {
+    const { attachNativePush } = await import('./nativePush')
+    detachPush = await attachNativePush({ navigate })
+  } catch (error) {
+    console.error('[push] native listeners unavailable:', error)
+  }
+
   return () => {
     themeObserver.disconnect()
     urlOpen.remove()
     back.remove()
+    detachPush()
   }
 }

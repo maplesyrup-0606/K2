@@ -503,6 +503,33 @@ class PushSubscription(db.Model):
     # relations
     user = db.relationship('User')
 
+class NativePushToken(db.Model):
+    """One row per installed native app (iOS/Android) that opted into push.
+    The token is Firebase Cloud Messaging's registration token for that
+    install; fcm.py delivers to it and deletes the row when FCM says the
+    install is gone. A token moves to whichever account last signed in on
+    that device (see routes_push.register_device)."""
+    __tablename__ = 'native_push_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    platform = db.Column(db.Enum('ios', 'android', name='native_platform'), nullable=False)
+    token = db.Column(db.String(512), unique=True, nullable=False)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_seen_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    # relations
+    user = db.relationship('User')
+
+
 class Feedback(db.Model):
     """One row per feedback submission. The DB is the source of truth;
     `synced_at` marks rows already forwarded to the Google Sheet so a failed
