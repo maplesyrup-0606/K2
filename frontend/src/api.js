@@ -19,20 +19,37 @@ export function mediaUrl(reference) {
   return reference.startsWith('/') ? `${BASE_URL}${reference}` : `${BASE_URL}/media/${reference}`
 }
 
+// What every caller gets when the server can't be reached at all (offline,
+// DNS, TLS, CORS). Shaped like a normal failed response so the usual
+// `if (!ok) setError(data.error)` paths show something instead of leaving a
+// spinner running forever on an unhandled rejection.
+export const NETWORK_ERROR = Object.freeze({
+  status: 0,
+  ok: false,
+  networkError: true,
+  data: { error: 'Can’t reach K2 right now. Check your connection and try again.' },
+})
+
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData
   const token = getAuthToken()
-  const res = await fetch(`${BASE_URL}${path}`, {
-    credentials: 'include',
-    ...options,
-    headers: {
-      // Let the browser set the Content-Type (with boundary) for multipart
-      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      ...(APP_VERSION ? { 'X-K2-Client-Version': APP_VERSION } : {}),
-      ...(options.headers || {}),
-    },
-  })
+  let res
+  try {
+    res = await fetch(`${BASE_URL}${path}`, {
+      credentials: 'include',
+      ...options,
+      headers: {
+        // Let the browser set the Content-Type (with boundary) for multipart
+        ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        ...(APP_VERSION ? { 'X-K2-Client-Version': APP_VERSION } : {}),
+        ...(options.headers || {}),
+      },
+    })
+  } catch (error) {
+    console.error(`[api] ${options.method || 'GET'} ${path} failed:`, error)
+    return NETWORK_ERROR
+  }
   if (res.status === 426) window.dispatchEvent(new Event(UPDATE_REQUIRED_EVENT))
   let data = null
   try {
