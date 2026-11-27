@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
+import { AnimatePresence, animate, motion, useIsPresent, useMotionValue } from 'motion/react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { BackContext } from '../lib/backContext'
 import { ResumeContext } from '../lib/viewLifecycle'
@@ -121,8 +121,26 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   const x = useMotionValue(0)
   const dim = useMotionValue(0)
   const slide = !entry.root
-  const isTop = role === 'top'
+  // False while AnimatePresence is playing this page's exit. A leaving page
+  // must not stay in document flow: the page returning to the top is in
+  // flow too, and the two would stack vertically — the leaving page would
+  // drop below the fold mid-slide. So it becomes a fixed overlay, pinned at
+  // the scroll offset it was showing.
+  const isPresent = useIsPresent()
+  const isTop = role === 'top' && isPresent
   const isUnder = role === 'under'
+  const isLeaving = !isPresent
+  const lastScroll = useRef(0)
+
+  useEffect(() => {
+    if (!isTop) return
+    const remember = () => {
+      lastScroll.current = window.scrollY
+    }
+    remember()
+    window.addEventListener('scroll', remember, { passive: true })
+    return () => window.removeEventListener('scroll', remember)
+  }, [isTop])
 
   // "Resumed" listeners (lib/viewLifecycle): pages refresh quietly when they
   // come back to the top after being covered.
@@ -167,8 +185,10 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   useLayoutEffect(() => {
     const inner = innerRef.current
     if (!inner) return
-    inner.style.transform = isUnder ? `translateY(-${scrollByKey.current.get(entry.key) ?? 0}px)` : ''
-  }, [isUnder, entry.key, scrollByKey])
+    if (isUnder) inner.style.transform = `translateY(-${scrollByKey.current.get(entry.key) ?? 0}px)`
+    else if (isLeaving) inner.style.transform = `translateY(-${lastScroll.current}px)`
+    else inner.style.transform = ''
+  }, [isUnder, isLeaving, entry.key, scrollByKey])
 
   // Edge swipe-back on the top page, driving its own motion value so a
   // release mid-drag simply continues the motion.
@@ -246,9 +266,11 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
     }
   }, [isTop, canSwipeBack, slide, width, x, onSwipeBack])
 
-  const className = isTop
-    ? 'view-top relative z-10 min-h-dvh bg-stone-50 dark:bg-stone-950'
-    : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
+  const className = isLeaving
+    ? 'view-top fixed inset-0 z-20 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
+    : isTop
+      ? 'view-top relative z-10 min-h-dvh bg-stone-50 dark:bg-stone-950'
+      : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
 
   return (
     <motion.div
