@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import { clampAspectRatio } from '../lib/imageAspect'
 import ShareStoryModal from './ShareStoryModal'
 
@@ -98,7 +98,7 @@ export default function PostCard({
         <Link to={`/u/${post.user.username}`}>
           {post.user.avatar_url && (
             <img
-              src={post.user.avatar_url}
+              src={mediaUrl(post.user.avatar_url)}
               alt=""
               className="w-9 h-9 rounded-full hover:opacity-80 transition"
             />
@@ -167,7 +167,7 @@ export default function PostCard({
 
       {/* Photo */}
       <img
-        src={`${api.baseUrl}/media/${post.photo_path}`}
+        src={mediaUrl(post.photo_path)}
         alt=""
         loading="lazy"
         onLoad={(e) => setPhotoRatio(clampAspectRatio(e.target.naturalWidth, e.target.naturalHeight))}
@@ -298,7 +298,7 @@ export default function PostCard({
                       className="flex items-center gap-2 hover:opacity-70 transition"
                     >
                       {u.avatar_url ? (
-                        <img src={u.avatar_url} alt="" className="w-6 h-6 rounded-full" />
+                        <img src={mediaUrl(u.avatar_url)} alt="" className="w-6 h-6 rounded-full" />
                       ) : (
                         <div className="w-6 h-6 rounded-full bg-stone-300 dark:bg-stone-600 text-[10px] flex items-center justify-center">
                           {u.display_name?.[0] ?? '?'}

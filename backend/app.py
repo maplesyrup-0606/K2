@@ -28,7 +28,7 @@ def _ipv4_only_getaddrinfo(*args, **kwargs):
 socket.getaddrinfo = _ipv4_only_getaddrinfo
 
 from extensions import db, migrate, login_manager, oauth, limiter
-from helpers import FRONTEND_URL
+from helpers import FRONTEND_URL, load_user_from_bearer_token
 
 app = Flask(__name__)
 # Exactly one trusted hop: nginx. It resolves the real client address itself
@@ -42,9 +42,19 @@ app = Flask(__name__)
 # directly on :8080 spoof their address with a hand-made two-entry header.
 app.wsgi_app = ProxyFix(app.wsgi_app, x_proto=1, x_host=1, x_for=1)
 
+# The Capacitor shells serve the bundled frontend from their own origin
+# (capacitor://localhost on iOS, https://localhost on Android) and call this
+# API cross-origin with a bearer token, so those origins must be allowed
+# alongside the web app's. ALLOWED_ORIGINS (comma-separated) overrides the
+# whole list when set.
+NATIVE_APP_ORIGINS = ['capacitor://localhost', 'https://localhost', 'http://localhost']
+ALLOWED_ORIGINS = [
+    origin.strip() for origin in os.getenv('ALLOWED_ORIGINS', '').split(',') if origin.strip()
+] or [FRONTEND_URL, *NATIVE_APP_ORIGINS]
+
 CORS(
     app,
-    resources={r"/api/*": {"origins": FRONTEND_URL}},
+    resources={r"/api/*": {"origins": ALLOWED_ORIGINS}},
     supports_credentials=True,
 )
 
@@ -121,6 +131,11 @@ oauth.register(
 @login_manager.user_loader
 def load_user(user_id):
     return db.session.get(User, int(user_id))
+
+
+# Native apps authenticate with `Authorization: Bearer <token>` instead of
+# the session cookie; flask-login only calls this when the cookie has no user.
+login_manager.request_loader(load_user_from_bearer_token)
 
 
 @login_manager.unauthorized_handler

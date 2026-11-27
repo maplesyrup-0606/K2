@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { mediaUrl } from '../api'
 import { clampAspectRatio } from '../lib/imageAspect'
 import { gradeLabel } from '../lib/sessionFormat'
 
@@ -61,7 +61,7 @@ function WallTile({ post }) {
       style={{ aspectRatio: ratio }}
     >
       <img
-        src={`${api.baseUrl}/media/${post.photo_path}`}
+        src={mediaUrl(post.photo_path)}
         alt=""
         loading="lazy"
         onLoad={(e) => setRatio(clampAspectRatio(e.target.naturalWidth, e.target.naturalHeight))}

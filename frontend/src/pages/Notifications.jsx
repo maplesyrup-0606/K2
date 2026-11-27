@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
@@ -85,7 +85,7 @@ export default function Notifications() {
                 >
                   {notification.actor.avatar_url ? (
                     <img
-                      src={notification.actor.avatar_url}
+                      src={mediaUrl(notification.actor.avatar_url)}
                       alt=""
                       className="w-10 h-10 rounded-full shrink-0 object-cover"
                     />

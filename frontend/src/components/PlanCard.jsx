@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 
 function timeLabel(iso) {
   return new Date(iso).toLocaleTimeString([], {
@@ -64,7 +64,7 @@ export default function PlanCard({
         {plan.organizer.avatar_url && (
           <Link to={`/u/${plan.organizer.username}`} className="shrink-0">
             <img
-              src={plan.organizer.avatar_url}
+              src={mediaUrl(plan.organizer.avatar_url)}
               alt=""
               className="w-10 h-10 rounded-full hover:opacity-80 transition"
             />
@@ -147,7 +147,7 @@ export default function PlanCard({
                   u.avatar_url ? (
                     <img
                       key={u.id}
-                      src={u.avatar_url}
+                      src={mediaUrl(u.avatar_url)}
                       alt=""
                       className="w-7 h-7 rounded-full border-2 border-white dark:border-stone-900 bg-stone-100 dark:bg-stone-800"
                     />
@@ -199,7 +199,7 @@ export default function PlanCard({
                   className="flex items-center gap-2 hover:opacity-70 transition"
                 >
                   {u.avatar_url ? (
-                    <img src={u.avatar_url} alt="" className="w-6 h-6 rounded-full" />
+                    <img src={mediaUrl(u.avatar_url)} alt="" className="w-6 h-6 rounded-full" />
                   ) : (
                     <div className="w-6 h-6 rounded-full bg-stone-300 dark:bg-stone-600 text-[10px] flex items-center justify-center">
                       {u.display_name?.[0] ?? '?'}

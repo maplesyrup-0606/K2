@@ -518,3 +518,33 @@ class Feedback(db.Model):
 
     # relations
     user = db.relationship('User')
+
+
+class ApiToken(db.Model):
+    """A long-lived bearer credential for the native apps. The web client
+    keeps using the session cookie; a Capacitor shell runs from
+    capacitor://localhost, which is cross-site to the API, so SameSite=Lax
+    cookies never reach it. Only the sha256 of the token is stored — the raw
+    value is shown once, at issue time."""
+    __tablename__ = 'api_tokens'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('users.id'),
+        nullable=False,
+        index=True,
+    )
+    token_hash = db.Column(db.String(64), unique=True, nullable=False)
+    # Free text from the client ("ios", "android") so a user can tell their
+    # devices apart in a future "signed-in devices" list.
+    label = db.Column(db.String(40), nullable=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+    last_used_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
+    # relations
+    user = db.relationship('User')

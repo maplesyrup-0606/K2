@@ -1,13 +1,30 @@
-const BASE_URL = ''
+import { getAuthToken } from './lib/authToken'
+
+// Empty on the web, where nginx serves the API from the same origin (and the
+// Vite dev server proxies /api and /media). The native builds bundle the
+// frontend and set VITE_API_BASE_URL to the API host.
+const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
+
+// Resolves a server-side media reference to a fetchable URL. Accepts both
+// shapes the API hands out — avatar_url ("/media/<id>/avatar-<uuid>.jpg") and
+// photo_path ("<id>/<uuid>.jpg") — and leaves absolute URLs (Google avatars),
+// blob: previews and data: URIs untouched.
+export function mediaUrl(reference) {
+  if (!reference) return reference
+  if (/^(?:[a-z]+:)?\/\//i.test(reference) || /^(?:blob|data):/i.test(reference)) return reference
+  return reference.startsWith('/') ? `${BASE_URL}${reference}` : `${BASE_URL}/media/${reference}`
+}
 
 async function request(path, options = {}) {
   const isFormData = options.body instanceof FormData
+  const token = getAuthToken()
   const res = await fetch(`${BASE_URL}${path}`, {
     credentials: 'include',
     ...options,
     headers: {
       // Let the browser set the Content-Type (with boundary) for multipart
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(options.headers || {}),
     },
   })
@@ -34,10 +51,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ email, password, display_name: displayName }),
     }),
-  login: (email, password) =>
+  // `issueToken` asks for a bearer token in the response (native builds only;
+  // the web keeps the cookie). `client` is a label stored with the token.
+  login: (email, password, { issueToken = false, client } = {}) =>
     request('/api/auth/login', {
       method: 'POST',
-      body: JSON.stringify({ email, password }),
+      body: JSON.stringify({ email, password, ...(issueToken ? { issue_token: true, client } : {}) }),
     }),
   verifyEmail: (token) =>
     request('/api/auth/verify-email', {

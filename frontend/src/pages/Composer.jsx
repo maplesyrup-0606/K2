@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import GymPickerSheet from '../components/GymPickerSheet'
 import PostFields from '../components/PostFields'
 import { HOLD_COLORS, OUTCOMES, ATTEMPTS, GRADE_RANGES } from '../lib/postFieldOptions'
@@ -344,7 +344,7 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
               style={{ aspectRatio: editPhotoRatio }}
             >
               <img
-                src={`${api.baseUrl}/media/${post.photo_path}`}
+                src={mediaUrl(post.photo_path)}
                 alt=""
                 onLoad={(e) => setEditPhotoRatio(clampAspectRatio(e.target.naturalWidth, e.target.naturalHeight))}
                 className="w-full h-full object-contain"

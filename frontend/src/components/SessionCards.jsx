@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { mediaUrl } from '../api'
 import {
   formatSessionDate,
   formatShortSessionDate,
@@ -8,9 +8,6 @@ import {
   sessionPath,
 } from '../lib/sessionFormat'
 
-function mediaUrl(photoPath) {
-  return `${api.baseUrl}/media/${photoPath}`
-}
 
 function ClimbCountBadge({ count }) {
   return (
@@ -166,7 +163,7 @@ export function SessionFeedCard({ session }) {
           className="absolute left-3 top-3 flex max-w-[70%] items-center gap-2 rounded-full bg-black/40 py-1 pl-1 pr-3 text-white backdrop-blur-md transition hover:bg-black/55"
         >
           {user.avatar_url ? (
-            <img src={user.avatar_url} alt="" className="h-7 w-7 rounded-full object-cover" />
+            <img src={mediaUrl(user.avatar_url)} alt="" className="h-7 w-7 rounded-full object-cover" />
           ) : (
             <span className="h-7 w-7 rounded-full bg-white/30" />
           )}

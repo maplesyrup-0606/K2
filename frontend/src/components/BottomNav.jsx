@@ -1,4 +1,5 @@
 import { Link, useLocation } from 'react-router-dom'
+import { mediaUrl } from '../api'
 
 function IconHome({ filled }) {
   return (
@@ -72,7 +73,7 @@ export default function BottomNav({ currentUser }) {
       >
         {currentUser.avatar_url ? (
           <img
-            src={currentUser.avatar_url}
+            src={mediaUrl(currentUser.avatar_url)}
             alt=""
             className={`w-6 h-6 rounded-full ${
               isProfile ? 'ring-2 ring-stone-900' : ''

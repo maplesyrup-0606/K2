@@ -1,6 +1,7 @@
 """Cross-domain helpers shared by two or more blueprint modules: payload
 serializers, small pure-logic functions, and the module constants they rely
 on. Moved verbatim out of app.py — no behavior changes."""
+import hashlib
 import json
 import os
 import re
@@ -10,7 +11,7 @@ from difflib import SequenceMatcher
 from functools import wraps
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import current_app
+from flask import current_app, g
 from flask_login import current_user
 from itsdangerous import URLSafeTimedSerializer
 from PIL import Image, UnidentifiedImageError
@@ -18,7 +19,10 @@ from pywebpush import webpush, WebPushException
 
 from emailer import run_in_background
 from extensions import db
-from models import User, Post, SessionCover, Gym, Reaction, Follow, Notification, SocialLink, Comment, PushSubscription
+from models import (
+    User, Post, SessionCover, Gym, Reaction, Follow, Notification, SocialLink, Comment,
+    PushSubscription, ApiToken,
+)
 
 
 def to_utc(dt):
@@ -36,6 +40,47 @@ def iso_utc(dt):
 
 
 FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+# Bearer tokens for the native apps — see models.ApiToken.
+API_TOKEN_PREFIX = 'Bearer '
+# last_used_at is informational; writing it on every request would turn each
+# authenticated GET into a write, so it's refreshed at most this often.
+API_TOKEN_TOUCH_INTERVAL = timedelta(hours=1)
+
+
+def hash_api_token(raw_token):
+    return hashlib.sha256(raw_token.encode('utf-8')).hexdigest()
+
+
+def mint_api_token(user, label=None):
+    """Creates a token row for `user` and returns the raw token — the only
+    time it exists in plain text."""
+    raw_token = secrets.token_urlsafe(32)
+    db.session.add(ApiToken(user_id=user.id, token_hash=hash_api_token(raw_token), label=(label or None)))
+    db.session.commit()
+    return raw_token
+
+
+def load_user_from_bearer_token(req):
+    """flask-login request_loader: resolves `Authorization: Bearer <token>`
+    to a User, or None. Only consulted when the session cookie carries no
+    user, so the web client is unaffected. The matched row is left on
+    flask.g so logout can revoke exactly this device's token."""
+    header = req.headers.get('Authorization', '')
+    if not header.startswith(API_TOKEN_PREFIX):
+        return None
+    raw_token = header[len(API_TOKEN_PREFIX):].strip()
+    if not raw_token:
+        return None
+    api_token = ApiToken.query.filter_by(token_hash=hash_api_token(raw_token)).first()
+    if api_token is None:
+        return None
+    now = datetime.now(timezone.utc)
+    if api_token.last_used_at is None or now - to_utc(api_token.last_used_at) > API_TOKEN_TOUCH_INTERVAL:
+        api_token.last_used_at = now
+        db.session.commit()
+    g.api_token = api_token
+    return api_token.user
 
 
 def admin_required(f):

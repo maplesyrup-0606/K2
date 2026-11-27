@@ -1,6 +1,6 @@
 import { useCallback, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import Composer from './Composer'
 import { SessionFeedCard } from '../components/SessionCards'
 import FabButton from '../components/FabButton'
@@ -118,7 +118,7 @@ export default function Home({ user, onLogout }) {
             >
               {user.avatar_url && (
                 <img
-                  src={user.avatar_url}
+                  src={mediaUrl(user.avatar_url)}
                   className="w-8 h-8 rounded-full"
                   alt=""
                 />

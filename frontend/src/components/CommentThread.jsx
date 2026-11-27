@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 
 function timeAgo(iso) {
@@ -17,7 +17,7 @@ function timeAgo(iso) {
 
 function Avatar({ user }) {
   return user.avatar_url ? (
-    <img src={user.avatar_url} alt="" className="w-7 h-7 rounded-full shrink-0" />
+    <img src={mediaUrl(user.avatar_url)} alt="" className="w-7 h-7 rounded-full shrink-0" />
   ) : (
     <div className="w-7 h-7 rounded-full shrink-0 bg-stone-200 dark:bg-stone-700 flex items-center justify-center text-stone-500 dark:text-stone-400 text-xs font-medium">
       {user.display_name?.[0]?.toUpperCase() || '?'}

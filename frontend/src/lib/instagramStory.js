@@ -1,4 +1,4 @@
-import { api } from '../api'
+import { mediaUrl } from '../api'
 
 // Instagram Story canvas size (9:16)
 const CARD_WIDTH = 1080
@@ -114,11 +114,11 @@ export async function renderStoryCard(post) {
   ctx.fillRect(0, 0, CARD_WIDTH, CARD_HEIGHT)
 
   const [photoImg, iconImg, avatarImg] = await Promise.all([
-    loadImage(`${api.baseUrl}/media/${post.photo_path}`),
+    loadImage(mediaUrl(post.photo_path)),
     loadImage('/icon-512.png'),
     // Avatar is optional and shouldn't fail the whole render if it 404s.
     post.user?.avatar_url
-      ? loadImage(`${api.baseUrl}${post.user.avatar_url}`).catch(() => null)
+      ? loadImage(mediaUrl(post.user.avatar_url)).catch(() => null)
       : Promise.resolve(null),
   ])
 

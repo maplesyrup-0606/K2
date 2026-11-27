@@ -6,7 +6,7 @@ import requests
 from authlib.integrations.base_client import OAuthError
 from authlib.integrations.base_client.errors import MismatchingStateError
 from authlib.jose.errors import JoseError
-from flask import Blueprint, current_app, url_for, redirect, request
+from flask import Blueprint, current_app, g, url_for, redirect, request
 from flask_login import current_user, login_user, login_required, logout_user
 from flask_limiter.util import get_remote_address
 from itsdangerous import BadSignature, SignatureExpired
@@ -18,6 +18,7 @@ from helpers import (
     FRONTEND_URL, generate_unique_username, user_payload,
     make_email_verify_token, read_email_verify_token,
     make_password_reset_token, read_password_reset_token,
+    mint_api_token,
 )
 from emailer import (
     send_verification_email, send_password_reset_email, send_welcome_email,
@@ -203,8 +204,26 @@ def auth_me():
 @auth_bp.route('/api/auth/logout', methods=['POST'])
 @login_required
 def logout():
+    # A native client authenticated with a bearer token: revoke that token so
+    # "log out" means the device really is signed out, not just forgetful.
+    api_token = getattr(g, 'api_token', None)
+    if api_token is not None:
+        db.session.delete(api_token)
+        db.session.commit()
     logout_user()
     return {'ok' : True}
+
+
+def _login_response(user, data):
+    """Session cookie for everyone; plus a bearer token when the client asks
+    for one (the native apps, which can't use the cookie cross-origin).
+    `client` is a free-text label stored with the token."""
+    login_user(user, remember=True, duration=timedelta(days=90))
+    payload = user_payload(user)
+    if data.get('issue_token'):
+        label = data.get('client')
+        payload['token'] = mint_api_token(user, label=label if isinstance(label, str) else None)
+    return payload
 
 
 @auth_bp.route('/api/auth/signup', methods=['POST'])
@@ -262,8 +281,7 @@ def login():
     if not user.email_verified:
         return {'error': 'email not verified', 'code': 'unverified'}, 403
 
-    login_user(user, remember=True, duration=timedelta(days=90))
-    return user_payload(user)
+    return _login_response(user, data)
 
 
 @auth_bp.route('/api/auth/verify-email', methods=['POST'])

@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react'
 import { Link, useParams, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import StatsPanel from '../components/StatsPanel'
 import { SessionTile } from '../components/SessionCards'
 import PhotoWall from '../components/PhotoWall'
@@ -269,7 +269,7 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
             <div className="bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-2xl p-6 flex items-center gap-4">
               {profile.avatar_url && (
                 <img
-                  src={profile.avatar_url}
+                  src={mediaUrl(profile.avatar_url)}
                   alt=""
                   className="w-16 h-16 rounded-full object-cover"
                 />
@@ -514,7 +514,7 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
                 className="relative group shrink-0"
               >
                 <img
-                  src={avatarPreview || currentUser.avatar_url || ''}
+                  src={avatarPreview || mediaUrl(currentUser.avatar_url) || ''}
                   alt=""
                   className="w-16 h-16 rounded-full object-cover bg-stone-200 dark:bg-stone-700"
                 />

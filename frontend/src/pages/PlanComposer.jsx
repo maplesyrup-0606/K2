@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { api } from '../api'
+import { api, mediaUrl } from '../api'
 import Modal from '../components/Modal'
 import Label from '../components/Label'
 import Button from '../components/Button'
@@ -257,7 +257,7 @@ export default function PlanComposer({ onClose, onCreated }) {
                         className="shrink-0"
                       />
                       {user.avatar_url ? (
-                        <img src={user.avatar_url} alt="" className="w-6 h-6 rounded-full shrink-0" />
+                        <img src={mediaUrl(user.avatar_url)} alt="" className="w-6 h-6 rounded-full shrink-0" />
                       ) : (
                         <div className="w-6 h-6 rounded-full bg-stone-200 dark:bg-stone-700 shrink-0 flex items-center justify-center text-[10px]">
                           {user.display_name?.[0] ?? '?'}
