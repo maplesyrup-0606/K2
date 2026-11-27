@@ -3,7 +3,7 @@ from flask_login import current_user, login_required
 
 from extensions import db
 from models import Notification
-from helpers import notification_payload
+from helpers import notification_payload, hidden_user_ids
 
 notifications_bp = Blueprint('notifications', __name__)
 
@@ -20,20 +20,21 @@ def list_notifications():
     except ValueError:
         return {'error': 'limit/offset must be integers'}, 400
 
+    # Activity from people either side of a block (or banned) stays stored
+    # but out of sight, so unblocking brings it back.
+    visible = Notification.query.filter(
+        Notification.user_id == current_user.id,
+        ~Notification.actor_id.in_(hidden_user_ids(current_user.id)),
+    )
     notifications = (
-        Notification.query
-        .filter_by(user_id=current_user.id)
+        visible
         .order_by(Notification.created_at.desc(), Notification.id.desc())
         .offset(offset)
         .limit(limit)
         .all()
     )
 
-    unread_count = (
-        Notification.query
-        .filter_by(user_id=current_user.id, is_read=False)
-        .count()
-    )
+    unread_count = visible.filter(Notification.is_read.is_(False)).count()
 
     return {
         'notifications' : [notification_payload(n) for n in notifications],

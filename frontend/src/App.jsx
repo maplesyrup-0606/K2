@@ -13,6 +13,7 @@ import People from './pages/People'
 import Notifications from './pages/Notifications'
 import Feedback from './pages/Feedback'
 import Admin from './pages/Admin'
+import AdminReports from './pages/AdminReports'
 import Install from './pages/Install'
 import VerifyEmail from './pages/VerifyEmail'
 import ResetPassword from './pages/ResetPassword'
@@ -174,6 +175,18 @@ export default function App() {
               <Navigate to="/onboarding" replace />
             ) : (
               <Admin currentUser={me} />
+            )
+          }
+        />
+        <Route
+          path="/admin/reports"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <AdminReports currentUser={me} />
             )
           }
         />

@@ -8,13 +8,12 @@ import re
 
 import requests
 from flask import Blueprint, request
-from flask_limiter.util import get_remote_address
 from flask_login import current_user, login_required
 from sqlalchemy.exc import IntegrityError
 
 from extensions import db, limiter
 from models import FavoriteGym, Gym
-from helpers import gym_payload
+from helpers import gym_payload, user_rate_limit_key
 
 gyms_bp = Blueprint('gyms', __name__)
 
@@ -41,10 +40,7 @@ class PlacesError(Exception):
         self.status = status
 
 
-def _user_key():
-    if current_user.is_authenticated:
-        return f'user:{current_user.id}'
-    return get_remote_address()
+_user_key = user_rate_limit_key
 
 
 def _places_request(method, path, **kwargs):

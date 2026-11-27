@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Navigate } from 'react-router-dom'
+import { Link, Navigate } from 'react-router-dom'
 import { api } from '../api'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 import PageShell from '../components/PageShell'
@@ -98,7 +98,17 @@ export default function Admin({ currentUser }) {
   return (
     <PageShell
       header={
-        <PageHeader title="Admin" />
+        <PageHeader
+          title="Admin"
+          right={
+            <Link
+              to="/admin/reports"
+              className="text-sm font-medium text-violet-600 dark:text-violet-400 hover:underline whitespace-nowrap"
+            >
+              Reports
+            </Link>
+          }
+        />
       }
     >
       <main className="max-w-2xl mx-auto px-4 py-6 pb-24 sm:pb-6 space-y-10">

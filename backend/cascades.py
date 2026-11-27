@@ -13,12 +13,14 @@ remove_media_paths().
 """
 import os
 import shutil
+from datetime import datetime, timezone
 
 from sqlalchemy import or_
 
 from extensions import db
 from models import (
     ApiToken,
+    Block,
     Comment,
     EmailInvite,
     FavoriteGym,
@@ -31,6 +33,7 @@ from models import (
     Post,
     PushSubscription,
     Reaction,
+    Report,
     SessionCover,
     SocialLink,
 )
@@ -40,6 +43,20 @@ def _ids(query):
     return [row_id for (row_id,) in query]
 
 
+def _detach_reports_from_removed_content(target_column, target_ids):
+    """Reported content is going away: keep the report rows as the audit
+    trail, drop the dangling FK, and close any still-open ones as 'removed'
+    (true whoever did the removing)."""
+    if not target_ids:
+        return
+    matching = Report.query.filter(target_column.in_(target_ids))
+    matching.filter(Report.status == 'open').update(
+        {'status': 'closed', 'action': 'removed', 'resolved_at': datetime.now(timezone.utc)},
+        synchronize_session=False,
+    )
+    matching.update({target_column.key: None}, synchronize_session=False)
+
+
 def _delete_comments_by_id(comment_ids):
     """Removes the given comments plus the replies nested under any of them
     (parent_id has no ON DELETE), and the notifications about either."""
@@ -47,6 +64,7 @@ def _delete_comments_by_id(comment_ids):
         return
     doomed = set(comment_ids)
     doomed.update(_ids(db.session.query(Comment.id).filter(Comment.parent_id.in_(comment_ids))))
+    _detach_reports_from_removed_content(Report.comment_id, doomed)
     Notification.query.filter(Notification.comment_id.in_(doomed)).delete(synchronize_session=False)
     Comment.query.filter(Comment.id.in_(doomed)).delete(synchronize_session=False)
 
@@ -60,6 +78,7 @@ def delete_post_records(post):
     cover pick and notifications. Returns the photo path (relative to
     MEDIA_DIR) for the caller to remove after commit."""
     _delete_comments_by_id(_ids(db.session.query(Comment.id).filter_by(post_id=post.id)))
+    _detach_reports_from_removed_content(Report.post_id, [post.id])
     Notification.query.filter_by(post_id=post.id).delete(synchronize_session=False)
     Reaction.query.filter_by(post_id=post.id).delete(synchronize_session=False)
     SessionCover.query.filter_by(post_id=post.id).delete(synchronize_session=False)
@@ -109,6 +128,18 @@ def delete_user_records(user):
     Notification.query.filter(
         or_(Notification.user_id == user_id, Notification.actor_id == user_id)
     ).delete(synchronize_session=False)
+
+    Block.query.filter(
+        or_(Block.blocker_id == user_id, Block.blocked_id == user_id)
+    ).delete(synchronize_session=False)
+    # Reports they filed or that were about them go with the account; reports
+    # they merely resolved as an admin stay, minus the resolver link.
+    Report.query.filter(
+        or_(Report.reporter_id == user_id, Report.reported_user_id == user_id)
+    ).delete(synchronize_session=False)
+    Report.query.filter_by(resolved_by_id=user_id).update(
+        {'resolved_by_id': None}, synchronize_session=False,
+    )
 
     for feedback in Feedback.query.filter_by(user_id=user_id).all():
         media_paths.extend(feedback.photo_paths or [])

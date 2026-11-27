@@ -9,6 +9,7 @@ import { useAsyncEffect } from '../lib/useAsyncEffect'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import FollowListModal from '../components/FollowListModal'
+import ReportSheet from '../components/ReportSheet'
 import {
   isPushSupported,
   isStandalone,
@@ -140,14 +141,16 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
       api.listUserSessions(username),
     ])
     setLoading(false)
-    if (!profileOk || !sessionsOk) {
+    // A profile the viewer has blocked still loads (so they can unblock),
+    // but its content endpoints 404 — that's not a missing user.
+    if (!profileOk || (!sessionsOk && !profileData?.is_blocked)) {
       setNotFound(true)
       return
     }
     setProfile(profileData)
-    setSessions(sessionsData.sessions)
-    setSessionTotal(sessionsData.total)
-    setSessionsNextOffset(sessionsData.next_offset)
+    setSessions(sessionsOk ? sessionsData.sessions : [])
+    setSessionTotal(sessionsOk ? sessionsData.total : 0)
+    setSessionsNextOffset(sessionsOk ? sessionsData.next_offset : null)
   }, [username])
 
   useEffect(() => {
@@ -234,6 +237,31 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     setFollowBusy(false)
     if (!ok) return
     setProfile((prev) => ({ ...prev, ...data }))
+  }
+
+  // Other-user actions: the ⋯ menu with Block / Report.
+  const [profileMenuOpen, setProfileMenuOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
+
+  async function toggleBlock() {
+    if (followBusy || !profile) return
+    setProfileMenuOpen(false)
+    if (!profile.is_blocked && !window.confirm(
+      `Block @${profile.username}? You won’t see each other’s climbs, comments or plans, and any follows between you are removed.`,
+    )) return
+    setFollowBusy(true)
+    const call = profile.is_blocked ? api.unblockUser : api.blockUser
+    const { ok, data } = await call(profile.username)
+    setFollowBusy(false)
+    if (!ok) return
+    setProfile((prev) => ({ ...prev, ...data }))
+    // Their content is hidden/visible again server-side; refetch rather than guess.
+    const { ok: sessionsOk, data: sessionsData } = await api.listUserSessions(profile.username)
+    setSessions(sessionsOk ? sessionsData.sessions : [])
+    setSessionTotal(sessionsOk ? sessionsData.total : 0)
+    setSessionsNextOffset(sessionsOk ? sessionsData.next_offset : null)
+    setAllPosts(null)
+    setPostsNextOffset(null)
   }
 
   function selectTab(key) {
@@ -353,18 +381,71 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
                   Edit
                 </button>
               ) : (
-                <button
-                  type="button"
-                  onClick={toggleFollow}
-                  disabled={followBusy}
-                  className={`text-sm font-medium px-4 py-1.5 rounded-xl transition disabled:opacity-50 ${
-                    profile.is_following
-                      ? 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
-                      : 'bg-violet-600 text-white hover:bg-violet-700'
-                  }`}
-                >
-                  {profile.is_following ? 'Following' : 'Follow'}
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  {profile.is_blocked ? (
+                    <button
+                      type="button"
+                      onClick={toggleBlock}
+                      disabled={followBusy}
+                      className="text-sm font-medium px-4 py-1.5 rounded-xl transition disabled:opacity-50 bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700"
+                    >
+                      Unblock
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={toggleFollow}
+                      disabled={followBusy}
+                      className={`text-sm font-medium px-4 py-1.5 rounded-xl transition disabled:opacity-50 ${
+                        profile.is_following
+                          ? 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700'
+                          : 'bg-violet-600 text-white hover:bg-violet-700'
+                      }`}
+                    >
+                      {profile.is_following ? 'Following' : 'Follow'}
+                    </button>
+                  )}
+                  <div className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setProfileMenuOpen((open) => !open)}
+                      aria-label="More options"
+                      className="text-stone-400 dark:text-stone-500 hover:text-stone-700 dark:hover:text-stone-200 text-lg px-2 leading-none"
+                    >
+                      ⋯
+                    </button>
+                    {profileMenuOpen && (
+                      <>
+                        <div className="fixed inset-0 z-10" onClick={() => setProfileMenuOpen(false)} />
+                        <div className="absolute right-0 top-7 z-20 bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg shadow-md py-1 min-w-[140px]">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setProfileMenuOpen(false)
+                              setReportOpen(true)
+                            }}
+                            className="block w-full text-left px-3 py-1.5 text-sm text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/50"
+                          >
+                            Report user
+                          </button>
+                          <button
+                            type="button"
+                            onClick={toggleBlock}
+                            className="block w-full text-left px-3 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-stone-50 dark:hover:bg-stone-800/50"
+                          >
+                            {profile.is_blocked ? 'Unblock' : 'Block'}
+                          </button>
+                        </div>
+                      </>
+                    )}
+                  </div>
+                  {reportOpen && (
+                    <ReportSheet
+                      target={{ type: 'user', id: profile.id, label: `@${profile.username}` }}
+                      onClose={() => setReportOpen(false)}
+                    />
+                  )}
+                </div>
               )}
             </div>
 
@@ -447,6 +528,12 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               </button>
             )}
 
+            {profile.is_blocked ? (
+              <div className="mt-6 text-center text-sm text-stone-500 dark:text-stone-400 py-12">
+                You’ve blocked @{profile.username}. Their climbs, comments and plans are hidden from you, and yours from them.
+              </div>
+            ) : (
+              <>
             {/* Tabs */}
             <div role="tablist" aria-label="Profile sections" className="mt-6 flex border-b border-stone-200 dark:border-stone-800">
               {PROFILE_TABS.map(([key, label]) => (
@@ -537,6 +624,8 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
                 </>
               )}
             </div>
+              </>
+            )}
           </>
         ) : null}
       </main>

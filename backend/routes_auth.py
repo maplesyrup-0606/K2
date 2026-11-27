@@ -123,6 +123,8 @@ def _oauth_login(sub_field, sub, email, display_name, avatar_url):
         if send_welcome:
             run_in_background(send_welcome_email, email)
 
+    if user.is_banned:
+        return None
     login_user(user, remember=True, duration=timedelta(days=90))
     return user
 
@@ -143,10 +145,12 @@ def google_callback():
     if not user_info.get('sub') or not user_info.get('email'):
         current_app.logger.warning('google sign-in returned no sub/email: %s', sorted(user_info))
         return _back_to_login('oauth_no_email')
-    _oauth_login(
+    user = _oauth_login(
         'google_sub', user_info['sub'], user_info['email'],
         user_info.get('name'), user_info.get('picture'),
     )
+    if user is None:
+        return _back_to_login('account_suspended')
     return redirect(FRONTEND_URL)
 
 
@@ -190,7 +194,9 @@ def apple_callback():
         except (ValueError, TypeError):
             pass
 
-    _oauth_login('apple_sub', claims['sub'], email, display_name, None)
+    user = _oauth_login('apple_sub', claims['sub'], email, display_name, None)
+    if user is None:
+        return _back_to_login('account_suspended')
     return redirect(FRONTEND_URL)
 
 
@@ -280,6 +286,8 @@ def login():
         return {'error': 'invalid email or password'}, 401
     if not user.email_verified:
         return {'error': 'email not verified', 'code': 'unverified'}, 403
+    if user.is_banned:
+        return {'error': 'this account has been suspended', 'code': 'suspended'}, 403
 
     return _login_response(user, data)
 

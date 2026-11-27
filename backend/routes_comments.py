@@ -6,7 +6,7 @@ from flask_login import current_user, login_required
 from cascades import delete_comment_records
 from extensions import db
 from models import Post, Comment, Notification
-from helpers import comment_payload, prune_notifications, send_push
+from helpers import comment_payload, prune_notifications, send_push, hidden_user_ids, is_hidden_from
 
 comments_bp = Blueprint('comments', __name__)
 
@@ -22,7 +22,7 @@ def _validate_body(data):
 @login_required
 def create_comment(post_id):
     post = db.session.get(Post, post_id)
-    if post is None:
+    if post is None or is_hidden_from(current_user.id, post.user):
         return {'error': 'post not found'}, 404
 
     data = request.get_json(silent=True) or {}
@@ -96,6 +96,7 @@ def list_comments(post_id):
     all_comments = (
         Comment.query
         .filter_by(post_id=post_id)
+        .filter(~Comment.user_id.in_(hidden_user_ids(current_user.id)))
         .order_by(Comment.created_at.asc())
         .all()
     )

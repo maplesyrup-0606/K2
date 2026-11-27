@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { api, mediaUrl } from '../api'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import ReportSheet from './ReportSheet'
 
 function timeAgo(iso) {
   const seconds = Math.max(0, (Date.now() - new Date(iso)) / 1000)
@@ -41,6 +42,8 @@ export default function CommentThread({ postId, currentUserId, onCommentCountCha
   const [editingId, setEditingId] = useState(null)
   const [editBody, setEditBody] = useState('')
   const [busyId, setBusyId] = useState(null)
+  // The comment currently being reported (someone else's), or null.
+  const [reportingComment, setReportingComment] = useState(null)
 
   useAsyncEffect(async () => {
     setLoading(true)
@@ -198,6 +201,21 @@ export default function CommentThread({ postId, currentUserId, onCommentCountCha
               >
                 Reply
               </button>
+              {!isMine && (
+                <button
+                  type="button"
+                  onClick={() => setReportingComment(comment)}
+                  className="hover:text-red-600 dark:hover:text-red-400"
+                >
+                  Report
+                </button>
+              )}
+              {reportingComment?.id === comment.id && (
+                <ReportSheet
+                  target={{ type: 'comment', id: comment.id, label: `@${comment.user.username}’s comment` }}
+                  onClose={() => setReportingComment(null)}
+                />
+              )}
               {isMine && (
                 <>
                   <button

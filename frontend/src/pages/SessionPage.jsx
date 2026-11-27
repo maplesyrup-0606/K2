@@ -144,7 +144,7 @@ export default function SessionPage({ currentUser }) {
                       onDelete={handleDelete}
                       onEdit={setEditing}
                       onReactionChange={replacePost}
-                      showActions={isMine}
+                      showActions
                     />
                     {isMine && (
                       <button

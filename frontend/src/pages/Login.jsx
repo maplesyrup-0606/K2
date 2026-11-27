@@ -20,6 +20,7 @@ const OAUTH_ERROR_MESSAGES = {
   oauth_no_email: 'That account didn’t share an email address, which K2 needs.',
   oauth_state: 'Sign-in didn’t complete — please try again.',
   oauth_failed: 'Sign-in failed on the provider’s side. Try again in a moment.',
+  account_suspended: 'This account has been suspended. Email k2bouldering@gmail.com if you think that’s a mistake.',
 }
 
 // Neutral confirmations the app lands here with (?notice=<key>), e.g. after

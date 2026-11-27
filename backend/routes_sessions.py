@@ -11,7 +11,7 @@ from sqlalchemy.orm import joinedload
 
 from extensions import db
 from models import User, Post, SessionCover, Follow, Reaction, Comment
-from helpers import ATTEMPTS_LOWER, iso_utc, post_payload
+from helpers import ATTEMPTS_LOWER, iso_utc, post_payload, hidden_user_ids, is_hidden_from
 
 sessions_bp = Blueprint('sessions', __name__)
 
@@ -204,7 +204,7 @@ def list_feed_sessions():
     if feed not in ('all', 'following'):
         return {'error': 'invalid feed'}, 400
 
-    query = Post.query
+    query = Post.query.filter(~Post.user_id.in_(hidden_user_ids(current_user.id)))
     if feed == 'following':
         followed_ids = db.session.query(Follow.followed_id).filter(Follow.follower_id == current_user.id)
         query = query.filter(db.or_(Post.user_id.in_(followed_ids), Post.user_id == current_user.id))
@@ -220,7 +220,7 @@ def list_feed_sessions():
 @login_required
 def list_user_sessions(username):
     user = User.query.filter_by(username=username).first()
-    if user is None:
+    if user is None or is_hidden_from(current_user.id, user):
         return {'error': 'user not found'}, 404
 
     paging = _paging_args()
@@ -248,7 +248,7 @@ def list_user_sessions(username):
 @login_required
 def get_user_session(username, session_date):
     user = User.query.filter_by(username=username).first()
-    if user is None:
+    if user is None or is_hidden_from(current_user.id, user):
         return {'error': 'user not found'}, 404
     day = _parse_date(session_date)
     if day is None:

@@ -12,8 +12,10 @@ from sqlalchemy import func
 import app
 from cascades import delete_user_records, remove_media_paths
 from extensions import db
-from models import User, Post, Follow, Notification, SocialLink
+from models import User, Post, Follow, Notification, SocialLink, Block
 from helpers import (
+    hidden_user_ids,
+    is_hidden_from,
     validate_image_upload,
     iso_utc,
     user_payload,
@@ -170,7 +172,10 @@ def _remove_uploaded_avatar(user):
 def get_user(username):
     user = User.query.filter_by(username=username).first()
 
-    if user is None:
+    # Someone who blocked the viewer, or a banned account, is simply not
+    # found. Someone the viewer blocked *is* returned (with is_blocked) so
+    # the profile page can offer Unblock; their content lists come back empty.
+    if user is None or user.is_banned or db.session.get(Block, (user.id, current_user.id)) is not None:
         return {'error': 'user not found'}, 404
 
     return {
@@ -189,7 +194,7 @@ def get_user(username):
 @login_required
 def follow_user(username):
     user = User.query.filter_by(username=username).first()
-    if user is None:
+    if user is None or is_hidden_from(current_user.id, user):
         return {'error': 'user not found'}, 404
     if user.id == current_user.id:
         return {'error': 'cannot follow yourself'}, 400
@@ -258,6 +263,7 @@ def _follow_list_response(username, listing_followers):
         db.session.query(User)
         .join(Follow, join_on)
         .filter(filter_on)
+        .filter(~User.id.in_(hidden_user_ids(current_user.id)))
         .order_by(Follow.created_at.desc(), User.id.desc())
         .offset(offset)
         .limit(limit + 1)
@@ -287,6 +293,57 @@ def list_followers(username):
 @login_required
 def list_user_following(username):
     return _follow_list_response(username, listing_followers=False)
+
+
+@users_bp.route('/api/users/<username>/block', methods=['POST'])
+@login_required
+def block_user(username):
+    user = User.query.filter_by(username=username).first()
+    if user is None or user.is_banned:
+        return {'error': 'user not found'}, 404
+    if user.id == current_user.id:
+        return {'error': 'cannot block yourself'}, 400
+    if db.session.get(Block, (current_user.id, user.id)) is None:
+        db.session.add(Block(blocker_id=current_user.id, blocked_id=user.id))
+        # Blocking severs the relationship in both directions; unblocking
+        # later does not restore it.
+        Follow.query.filter(
+            db.or_(
+                db.and_(Follow.follower_id == current_user.id, Follow.followed_id == user.id),
+                db.and_(Follow.follower_id == user.id, Follow.followed_id == current_user.id),
+            )
+        ).delete(synchronize_session=False)
+        db.session.commit()
+    return _follow_state(user)
+
+
+@users_bp.route('/api/users/<username>/block', methods=['DELETE'])
+@login_required
+def unblock_user(username):
+    user = User.query.filter_by(username=username).first()
+    if user is None:
+        return {'error': 'user not found'}, 404
+    block = db.session.get(Block, (current_user.id, user.id))
+    if block is not None:
+        db.session.delete(block)
+        db.session.commit()
+    return _follow_state(user)
+
+
+@users_bp.route('/api/users/me/blocked', methods=['GET'])
+@login_required
+def list_blocked():
+    blocked = (
+        db.session.query(User)
+        .join(Block, Block.blocked_id == User.id)
+        .filter(Block.blocker_id == current_user.id)
+        .order_by(Block.created_at.desc())
+        .all()
+    )
+    return {'users': [
+        {'id': u.id, 'username': u.username, 'display_name': u.display_name, 'avatar_url': u.avatar_url}
+        for u in blocked
+    ]}
 
 
 @users_bp.route('/api/users/<username>/follow', methods=['DELETE'])
@@ -324,8 +381,12 @@ def search_users():
             best = max(best, s)
         return best
 
-    # User base is small (invite-only), so scoring in Python is fine
-    candidates = User.query.filter_by(is_onboarded=True).all()
+    candidates = (
+        User.query
+        .filter_by(is_onboarded=True)
+        .filter(~User.id.in_(hidden_user_ids(current_user.id)))
+        .all()
+    )
     scored = [(score(u), u) for u in candidates]
     matches = sorted(
         (item for item in scored if item[0] > 0),
@@ -344,7 +405,7 @@ def search_users():
 def list_user_posts(username):
     user = User.query.filter_by(username=username).first()
 
-    if user is None:
+    if user is None or is_hidden_from(current_user.id, user):
         return {'error': 'user not found'}, 404
 
     try:

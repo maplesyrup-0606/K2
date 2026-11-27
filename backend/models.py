@@ -87,6 +87,13 @@ class User(db.Model, UserMixin):
         default=lambda: datetime.now(timezone.utc),
     )
 
+    # Set by an admin resolving a report with "ban". A banned user can't log
+    # in (every loader returns None for them) and their content is hidden
+    # from everyone via helpers.hidden_user_ids(). Reversible from the admin
+    # queue; the content itself is left in place.
+    is_banned = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
+    banned_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     def __repr__(self):
         return f'<User {self.username}>'
 
@@ -518,6 +525,72 @@ class Feedback(db.Model):
 
     # relations
     user = db.relationship('User')
+
+
+class Block(db.Model):
+    """blocker has blocked blocked. Symmetric in effect: neither sees the
+    other's posts, sessions, comments, plans or notifications, and neither
+    can follow, comment on or react to the other (see helpers.hidden_user_ids
+    and helpers.blocked_between). Only the blocker can undo it."""
+    __tablename__ = 'blocks'
+
+    blocker_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True)
+    blocked_id = db.Column(db.Integer, db.ForeignKey('users.id'), primary_key=True, index=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+    )
+
+    # relations
+    blocker = db.relationship('User', foreign_keys=[blocker_id])
+    blocked = db.relationship('User', foreign_keys=[blocked_id])
+
+
+REPORT_TARGET_TYPES = ('post', 'comment', 'user')
+REPORT_REASONS = ('spam', 'harassment', 'inappropriate', 'other')
+REPORT_ACTIONS = ('dismissed', 'removed', 'banned')
+
+
+class Report(db.Model):
+    """A user flagging a post, comment or account for an admin to look at.
+    `reported_user_id` is always set (the author, for post/comment targets)
+    so the queue can group by who is being reported. When reported content
+    is deleted — by its author or by an admin — the target FK is nulled and
+    any open report on it closes as 'removed' (see cascades.py)."""
+    __tablename__ = 'reports'
+
+    id = db.Column(db.Integer, primary_key=True)
+    reporter_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    reported_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    target_type = db.Column(db.Enum(*REPORT_TARGET_TYPES, name='report_target_type'), nullable=False)
+    post_id = db.Column(db.Integer, db.ForeignKey('posts.id'), nullable=True, index=True)
+    comment_id = db.Column(db.Integer, db.ForeignKey('comments.id'), nullable=True, index=True)
+    reason = db.Column(db.Enum(*REPORT_REASONS, name='report_reason'), nullable=False)
+    details = db.Column(db.String(500), nullable=True)
+    status = db.Column(
+        db.Enum('open', 'closed', name='report_status'),
+        nullable=False,
+        default='open',
+        index=True,
+    )
+    action = db.Column(db.Enum(*REPORT_ACTIONS, name='report_action'), nullable=True)
+    created_at = db.Column(
+        db.DateTime(timezone=True),
+        nullable=False,
+        default=lambda: datetime.now(timezone.utc),
+        index=True,
+    )
+    resolved_at = db.Column(db.DateTime(timezone=True), nullable=True)
+    # NULL when the report closed itself because the content was deleted.
+    resolved_by_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+
+    # relations
+    reporter = db.relationship('User', foreign_keys=[reporter_id])
+    reported_user = db.relationship('User', foreign_keys=[reported_user_id])
+    resolved_by = db.relationship('User', foreign_keys=[resolved_by_id])
+    post = db.relationship('Post', foreign_keys=[post_id])
+    comment = db.relationship('Comment', foreign_keys=[comment_id])
 
 
 class ApiToken(db.Model):

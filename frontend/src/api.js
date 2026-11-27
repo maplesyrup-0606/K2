@@ -218,6 +218,22 @@ export const api = {
     }),
   removeGym: (id) =>
     request(`/api/admin/gyms/${id}`, { method: 'DELETE' }),
+  // Moderation
+  reportContent: ({ targetType, targetId, reason, details }) =>
+    request('/api/reports', {
+      method: 'POST',
+      body: JSON.stringify({ target_type: targetType, target_id: targetId, reason, details: details || null }),
+    }),
+  blockUser: (username) => request(`/api/users/${username}/block`, { method: 'POST' }),
+  unblockUser: (username) => request(`/api/users/${username}/block`, { method: 'DELETE' }),
+  listBlocked: () => request('/api/users/me/blocked'),
+  listReports: (status = 'open') => request(`/api/admin/reports?status=${status}`),
+  resolveReport: (id, action) =>
+    request(`/api/admin/reports/${id}/resolve`, {
+      method: 'POST',
+      body: JSON.stringify({ action }),
+    }),
+  unbanUser: (userId) => request(`/api/admin/users/${userId}/ban`, { method: 'DELETE' }),
   listAdmins: () => request('/api/admin/admins'),
   addAdmin: (identifier) =>
     request('/api/admin/admins', {

@@ -51,7 +51,6 @@ export default function PostPage({ currentUser }) {
 
   if (notFound) return <Navigate to="/" replace />
 
-  const isMine = post && currentUser && post.user.id === currentUser.id
 
   return (
     <PageShell
@@ -70,7 +69,7 @@ export default function PostPage({ currentUser }) {
               onDelete={handleDelete}
               onEdit={handleEdit}
               onReactionChange={handleUpdated}
-              showActions={isMine}
+              showActions
             />
             <CommentThread
               postId={post.id}

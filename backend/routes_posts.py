@@ -22,6 +22,8 @@ from helpers import (
     post_payload,
     prune_notifications,
     send_push,
+    hidden_user_ids,
+    is_hidden_from,
 )
 
 posts_bp = Blueprint('posts', __name__)
@@ -136,7 +138,7 @@ def list_posts():
     if feed not in ('all', 'following'):
         return {'error': 'invalid feed'}, 400
 
-    query = Post.query
+    query = Post.query.filter(~Post.user_id.in_(hidden_user_ids(current_user.id)))
     if feed == 'following':
         followed_ids = db.session.query(Follow.followed_id).filter(Follow.follower_id == current_user.id)
         query = query.filter(db.or_(Post.user_id.in_(followed_ids), Post.user_id == current_user.id))
@@ -175,7 +177,7 @@ def delete_post(post_id):
 @login_required
 def get_post(post_id):
     post = db.session.get(Post, post_id)
-    if post is None:
+    if post is None or is_hidden_from(current_user.id, post.user):
         return {'error' : 'post not found'}, 404
 
     return post_payload(post)
@@ -249,7 +251,7 @@ def update_post(post_id):
 @login_required
 def add_reaction(post_id):
     post = db.session.get(Post, post_id)
-    if post is None:
+    if post is None or is_hidden_from(current_user.id, post.user):
         return {'error' : 'post not found'}, 404
 
     data = request.get_json(silent=True) or {}

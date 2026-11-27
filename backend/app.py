@@ -145,7 +145,12 @@ oauth.register(
 
 @login_manager.user_loader
 def load_user(user_id):
-    return db.session.get(User, int(user_id))
+    user = db.session.get(User, int(user_id))
+    # A ban takes effect on the next request, even for sessions already
+    # signed in: the cookie still names them, but they resolve to nobody.
+    if user is None or user.is_banned:
+        return None
+    return user
 
 
 # Native apps authenticate with `Authorization: Bearer <token>` instead of
@@ -194,6 +199,7 @@ from routes_comments import comments_bp
 from routes_invites import invites_bp
 from routes_push import push_bp
 from routes_feedback import feedback_bp
+from routes_reports import reports_bp
 
 app.register_blueprint(health_bp)
 app.register_blueprint(auth_bp)
@@ -209,6 +215,7 @@ app.register_blueprint(comments_bp)
 app.register_blueprint(invites_bp)
 app.register_blueprint(push_bp)
 app.register_blueprint(feedback_bp)
+app.register_blueprint(reports_bp)
 
 if __name__ == '__main__':
     app.run(debug=True, port=5000)

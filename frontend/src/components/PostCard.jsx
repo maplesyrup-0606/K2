@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom'
 import { api, mediaUrl } from '../api'
 import { clampAspectRatio } from '../lib/imageAspect'
 import ShareStoryModal from './ShareStoryModal'
+import ReportSheet from './ReportSheet'
 
 function timeAgo(iso) {
   const seconds = Math.max(0, (Date.now() - new Date(iso)) / 1000)
@@ -46,6 +47,7 @@ export default function PostCard({
   const [reactorsOpen, setReactorsOpen] = useState(false)
   const [pickedReactorEmoji, setPickedReactorEmoji] = useState(null)
   const [shareOpen, setShareOpen] = useState(false)
+  const [reportOpen, setReportOpen] = useState(false)
   const isMine = currentUserId === post.user.id
 
   const badge = outcomeBadge(post)
@@ -122,7 +124,7 @@ export default function PostCard({
           </div>
         </div>
 
-        {showActions && isMine && (
+        {showActions && (
           <div className="relative">
             <button
               type="button"
@@ -141,25 +143,46 @@ export default function PostCard({
                   onClick={() => setMenuOpen(false)}
                 />
                 <div className="absolute right-0 top-7 z-20 bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 rounded-lg shadow-md py-1 min-w-[120px]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setMenuOpen(false)
-                      onEdit(post)
-                    }}
-                    className="block w-full text-left px-3 py-1.5 text-sm text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/50"
-                  >
-                    Edit
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleDelete}
-                    className="block w-full text-left px-3 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-stone-50 dark:hover:bg-stone-800/50"
-                  >
-                    Delete
-                  </button>
+                  {isMine ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMenuOpen(false)
+                          onEdit(post)
+                        }}
+                        className="block w-full text-left px-3 py-1.5 text-sm text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/50"
+                      >
+                        Edit
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleDelete}
+                        className="block w-full text-left px-3 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-stone-50 dark:hover:bg-stone-800/50"
+                      >
+                        Delete
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false)
+                        setReportOpen(true)
+                      }}
+                      className="block w-full text-left px-3 py-1.5 text-sm text-red-600 dark:text-red-400 hover:bg-stone-50 dark:hover:bg-stone-800/50"
+                    >
+                      Report
+                    </button>
+                  )}
                 </div>
               </>
+            )}
+            {reportOpen && (
+              <ReportSheet
+                target={{ type: 'post', id: post.id, label: 'this post' }}
+                onClose={() => setReportOpen(false)}
+              />
             )}
           </div>
         )}

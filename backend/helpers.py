@@ -12,17 +12,61 @@ from functools import wraps
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import current_app, g
+from flask_limiter.util import get_remote_address
 from flask_login import current_user
 from itsdangerous import URLSafeTimedSerializer
 from PIL import Image, UnidentifiedImageError
 from pywebpush import webpush, WebPushException
+from sqlalchemy import select, union
 
 from emailer import run_in_background
 from extensions import db
 from models import (
     User, Post, SessionCover, Gym, Reaction, Follow, Notification, SocialLink, Comment,
-    PushSubscription, ApiToken,
+    PushSubscription, ApiToken, Block,
 )
+
+
+def user_rate_limit_key():
+    """flask-limiter key: per account when signed in, else per client IP."""
+    if current_user.is_authenticated:
+        return f'user:{current_user.id}'
+    return get_remote_address()
+
+
+# ─── Blocks and bans ─────────────────────────────────────────────────────────
+# A block hides both people from each other; a ban hides the banned account
+# from everyone. Every feed, list and lookup that shows another user's
+# content goes through one of these so the rule lives in one place.
+
+def hidden_user_ids(viewer_id):
+    """SELECT of user ids whose content `viewer_id` must not see: people they
+    blocked, people who blocked them, and banned accounts. Use as
+    `~Model.user_id.in_(hidden_user_ids(current_user.id))`."""
+    return union(
+        select(Block.blocked_id).where(Block.blocker_id == viewer_id),
+        select(Block.blocker_id).where(Block.blocked_id == viewer_id),
+        select(User.id).where(User.is_banned.is_(True)),
+    )
+
+
+def blocked_between(user_id, other_id):
+    """True if either user has blocked the other."""
+    return db.session.query(Block.blocker_id).filter(
+        db.or_(
+            db.and_(Block.blocker_id == user_id, Block.blocked_id == other_id),
+            db.and_(Block.blocker_id == other_id, Block.blocked_id == user_id),
+        )
+    ).first() is not None
+
+
+def is_hidden_from(viewer_id, user):
+    """Should `viewer_id` be told `user` doesn't exist? Banned accounts and
+    anyone on either side of a block with the viewer. The viewer's own
+    account is never hidden from them."""
+    if user.id == viewer_id:
+        return False
+    return user.is_banned or blocked_between(viewer_id, user.id)
 
 
 def to_utc(dt):
@@ -73,7 +117,7 @@ def load_user_from_bearer_token(req):
     if not raw_token:
         return None
     api_token = ApiToken.query.filter_by(token_hash=hash_api_token(raw_token)).first()
-    if api_token is None:
+    if api_token is None or api_token.user.is_banned:
         return None
     now = datetime.now(timezone.utc)
     if api_token.last_used_at is None or now - to_utc(api_token.last_used_at) > API_TOKEN_TOUCH_INTERVAL:
@@ -244,6 +288,9 @@ def _follow_state(user):
         'follower_count': Follow.query.filter_by(followed_id=user.id).count(),
         'following_count': Follow.query.filter_by(follower_id=user.id).count(),
         'is_following': db.session.get(Follow, (current_user.id, user.id)) is not None,
+        # Only the viewer's own block is reported; being blocked by someone
+        # looks identical to them not existing (their profile 404s).
+        'is_blocked': db.session.get(Block, (current_user.id, user.id)) is not None,
     }
 
 

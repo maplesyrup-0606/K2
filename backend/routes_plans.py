@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from cascades import delete_plan_records
 from extensions import db
 from models import Plan, PlanAttendee, PlanInvite, Gym, Follow, Notification
-from helpers import to_utc, plan_payload, prune_notifications, send_push
+from helpers import to_utc, plan_payload, prune_notifications, send_push, hidden_user_ids
 
 plans_bp = Blueprint('plans', __name__)
 
@@ -109,6 +109,7 @@ def list_plans():
     plans = (
         Plan.query
         .filter(Plan.planned_at >= now)
+        .filter(~Plan.user_id.in_(hidden_user_ids(current_user.id)))
         .filter(
             or_(
                 Plan.user_id == current_user.id,
