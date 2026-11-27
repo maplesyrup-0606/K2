@@ -12,21 +12,26 @@ const GOOGLE_IOS_CLIENT_ID = import.meta.env.VITE_GOOGLE_IOS_CLIENT_ID ?? ''
 
 let initialised = null
 
-async function socialLogin() {
-  const { SocialLogin } = await import('@capgo/capacitor-social-login')
+// Resolves to the module (never the plugin object itself: Capacitor plugins
+// are proxies, and resolving a promise with one makes JS call `.then()` on
+// the native side, which doesn't exist).
+async function loadSocialLogin() {
+  const module = await import('@capgo/capacitor-social-login')
   if (!initialised) {
-    initialised = SocialLogin.initialize({
+    initialised = module.SocialLogin.initialize({
       google: {
         webClientId: GOOGLE_WEB_CLIENT_ID,
         iOSClientId: GOOGLE_IOS_CLIENT_ID,
         // Lets iOS mint tokens the server can verify with the web client id.
         iOSServerClientId: GOOGLE_WEB_CLIENT_ID,
       },
-      apple: { clientId: APP_ID },
+      // Apple is only offered on iOS; on Android the plugin would demand a
+      // web redirect URL for it and refuse to initialise at all.
+      ...(platform === 'ios' ? { apple: { clientId: APP_ID } } : {}),
     })
   }
   await initialised
-  return SocialLogin
+  return module
 }
 
 function looksCancelled(error) {
@@ -39,7 +44,7 @@ function looksCancelled(error) {
 export async function nativeSignIn(provider) {
   let login
   try {
-    const SocialLogin = await socialLogin()
+    const { SocialLogin } = await loadSocialLogin()
     login = await SocialLogin.login({
       provider,
       options: provider === 'apple' ? { scopes: ['email', 'name'] } : {},

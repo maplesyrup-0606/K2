@@ -28,15 +28,18 @@ function remember(on) {
   }
 }
 
-async function messaging() {
-  const { FirebaseMessaging } = await import('@capacitor-firebase/messaging')
-  return FirebaseMessaging
+// Returns the module, not the plugin object: a Capacitor plugin is a proxy
+// that treats any property as a native method, so resolving a promise with
+// it would make JS call a non-existent `.then()` on the native side.
+function loadMessaging() {
+  return import('@capacitor-firebase/messaging')
 }
 
 export async function nativePushEnabled() {
   if (!remembered()) return false
   try {
-    const { receive } = await (await messaging()).checkPermissions()
+    const { FirebaseMessaging } = await loadMessaging()
+    const { receive } = await FirebaseMessaging.checkPermissions()
     return receive === 'granted'
   } catch {
     return false
@@ -45,7 +48,7 @@ export async function nativePushEnabled() {
 
 export async function enableNativePush() {
   try {
-    const FirebaseMessaging = await messaging()
+    const { FirebaseMessaging } = await loadMessaging()
     const { receive } = await FirebaseMessaging.requestPermissions()
     if (receive !== 'granted') return false
     const { token } = await FirebaseMessaging.getToken()
@@ -61,7 +64,7 @@ export async function enableNativePush() {
 
 export async function disableNativePush() {
   try {
-    const FirebaseMessaging = await messaging()
+    const { FirebaseMessaging } = await loadMessaging()
     try {
       const { token } = await FirebaseMessaging.getToken()
       await api.unregisterDevice(token)
@@ -80,7 +83,7 @@ export async function disableNativePush() {
 // Keeps the server's copy of a rotated token fresh, and opens the right
 // screen when a notification is tapped. Returns a cleanup function.
 export async function attachNativePush({ navigate }) {
-  const FirebaseMessaging = await messaging()
+  const { FirebaseMessaging } = await loadMessaging()
   const rotated = await FirebaseMessaging.addListener('tokenReceived', ({ token }) => {
     if (remembered()) api.registerDevice(platform, token)
   })
