@@ -8,11 +8,15 @@ const certFile = '../backend/goon-pod.tail26570e.ts.net.crt'
 const keyFile = '../backend/goon-pod.tail26570e.ts.net.key'
 const hasCerts = fs.existsSync(certFile) && fs.existsSync(keyFile)
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   plugins: [
     react(),
     tailwindcss(),
     VitePWA({
+      // The Capacitor shells never register the service worker (main.jsx),
+      // so skip the Workbox pass for `--mode native`: it is the slowest part
+      // of the build and only produces files the apps ignore.
+      disable: mode === 'native',
       // Switched from the default `generateSW` strategy to `injectManifest`:
       // push notifications need a `push`/`notificationclick` listener in the
       // service worker, which generateSW's auto-generated sw.js has no hook
@@ -53,4 +57,4 @@ export default defineConfig({
       '/media': 'http://localhost:5000',
     },
   },
-})
+}))
