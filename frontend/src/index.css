@@ -48,6 +48,48 @@ label {
   }
 }
 
+/* ─── Loading (components/Skeleton.jsx) ─────────────────────────────────── */
+.skeleton {
+  background-color: var(--color-stone-200);
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--color-white) 55%, transparent) 50%,
+    transparent 70%
+  );
+  background-size: 250% 100%;
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+.dark .skeleton {
+  background-color: var(--color-stone-800);
+  background-image: linear-gradient(
+    100deg,
+    transparent 30%,
+    color-mix(in srgb, var(--color-white) 7%, transparent) 50%,
+    transparent 70%
+  );
+}
+@keyframes skeleton-shimmer {
+  from { background-position: 125% 0; }
+  to { background-position: -125% 0; }
+}
+
+/* Content replacing a skeleton eases in instead of popping. */
+.fade-in {
+  animation: content-fade-in 180ms ease-out;
+}
+@keyframes content-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton,
+  .fade-in {
+    animation: none;
+  }
+}
+
 /* ─── View stack (components/ViewStack.jsx) ──────────────────────────────
    The top page carries a soft left edge while it is moving or being
    dragged, so the page beneath reads as "behind" it. Idle pages have no

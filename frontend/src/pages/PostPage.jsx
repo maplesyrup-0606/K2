@@ -5,6 +5,9 @@ import PostCard from '../components/PostCard'
 import CommentThread from '../components/CommentThread'
 import Composer from './Composer'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import { useOnResume } from '../lib/viewLifecycle'
+import { readCache, writeCache } from '../lib/resourceCache'
+import { PostCardSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 
@@ -16,16 +19,24 @@ export default function PostPage({ currentUser }) {
   const [notFound, setNotFound] = useState(false)
   const [editing, setEditing] = useState(null)
 
-  useAsyncEffect(async () => {
-    setLoading(true)
+  const reload = useAsyncEffect(async () => {
+    const cacheKey = `post:${id}`
+    const cached = readCache(cacheKey)
+    if (cached) {
+      setPost(cached)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     const { ok, data } = await api.getPost(id)
     setLoading(false)
     if (!ok) {
-      setNotFound(true)
+      if (!cached) setNotFound(true)
       return
     }
-    setPost(data)
+    setPost(writeCache(cacheKey, data))
   }, [id])
+  useOnResume(reload)
 
   async function handleDelete(postId) {
     const { ok, data } = await api.deletePost(postId)
@@ -60,7 +71,7 @@ export default function PostPage({ currentUser }) {
     >
       <main className="max-w-2xl mx-auto px-4 py-6 pb-24 sm:pb-6">
         {loading ? (
-          <div className="text-center text-stone-400 dark:text-stone-500 py-12">Loading…</div>
+          <PostCardSkeleton />
         ) : post ? (
           <>
             <PostCard

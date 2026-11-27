@@ -7,6 +7,9 @@ import PageHeader from '../components/PageHeader'
 import { formatSessionDate, gradeLabel, outcomeLabel } from '../lib/sessionFormat'
 import Composer from './Composer'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import { useOnResume } from '../lib/viewLifecycle'
+import { readCache, writeCache } from '../lib/resourceCache'
+import { SessionPageSkeleton } from '../components/Skeleton'
 
 function Total({ value, label }) {
   return (
@@ -27,14 +30,22 @@ export default function SessionPage({ currentUser }) {
   const [coverBusy, setCoverBusy] = useState(false)
 
   const reload = useAsyncEffect(async () => {
+    const cacheKey = `session:${username}:${date}`
+    const cached = readCache(cacheKey)
+    if (cached) {
+      setSession(cached)
+      setLoading(false)
+    }
     const { ok, data } = await api.getUserSession(username, date)
     setLoading(false)
     if (!ok) {
-      setNotFound(true)
+      if (!cached) setNotFound(true)
       return
     }
-    setSession(data)
+    setSession(writeCache(cacheKey, data))
   }, [username, date])
+  // A climb edited or deleted from the post page beneath us shows up here.
+  useOnResume(reload)
 
   if (notFound) return <Navigate to={`/u/${username}`} replace />
 
@@ -77,7 +88,7 @@ export default function SessionPage({ currentUser }) {
     >
       <main className="max-w-2xl mx-auto px-4 py-6 pb-24 sm:pb-6">
         {loading || !session ? (
-          <div className="text-center text-stone-400 dark:text-stone-500 py-12">Loading…</div>
+          <SessionPageSkeleton />
         ) : (
           <>
             <h1 className="text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100">

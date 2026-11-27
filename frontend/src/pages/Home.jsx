@@ -8,6 +8,9 @@ import NotificationsBell from '../components/NotificationsBell'
 import ThemeToggle from '../components/ThemeToggle'
 import { usePullToRefresh } from '../components/PullToRefresh'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import { useOnResume } from '../lib/viewLifecycle'
+import { readCache, writeCache } from '../lib/resourceCache'
+import { FeedSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
 import { HEADER_HEIGHT_CLASS } from '../components/PageHeader'
 import FeedbackPrompt from '../components/FeedbackPrompt'
@@ -29,18 +32,31 @@ export default function Home({ user, onLogout }) {
 
   const loadFeed = useAsyncEffect(async () => {
     const requestId = ++requestIdRef.current
-    setLoading(true)
+    // Paint from cache straight away when we have it; the skeleton is only
+    // for a feed we have never seen this session.
+    const cacheKey = `feed:${feed}`
+    const cached = readCache(cacheKey)
+    if (cached) {
+      setSessions(cached.sessions)
+      setNextOffset(cached.next_offset)
+      setLoading(false)
+    } else {
+      setLoading(true)
+    }
     setError(null)
     const { ok, data } = await api.listFeedSessions(0, 20, feed)
     if (requestId !== requestIdRef.current) return
     setLoading(false)
     if (!ok) {
-      setError(data?.error || 'Failed to load feed')
+      if (!cached) setError(data?.error || 'Failed to load feed')
       return
     }
+    writeCache(cacheKey, { sessions: data.sessions, next_offset: data.next_offset })
     setSessions(data.sessions)
     setNextOffset(data.next_offset)
   }, [feed])
+  // Coming back to the feed from a session or post: refresh quietly.
+  useOnResume(loadFeed)
 
   const { indicator: pullIndicator } = usePullToRefresh(loadFeed)
 
@@ -164,9 +180,7 @@ export default function Home({ user, onLogout }) {
           ))}
         </div>
 
-        {loading && (
-          <div className="text-center text-stone-400 dark:text-stone-500 py-12">Loading…</div>
-        )}
+        {loading && <FeedSkeleton />}
 
         {!loading && error && (
           <div className="bg-red-50 dark:bg-red-900/30 border border-red-200 dark:border-red-800 text-red-700 dark:text-red-300 rounded-2xl p-4 text-sm">
@@ -198,7 +212,7 @@ export default function Home({ user, onLogout }) {
         )}
 
         {!loading && !error && sessions.length > 0 && (
-          <div className="space-y-6">
+          <div className="space-y-6 fade-in">
             {sessions.map((session) => (
               <SessionFeedCard key={`${session.user.id}-${session.date}`} session={session} />
             ))}

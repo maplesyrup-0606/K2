@@ -6,6 +6,9 @@ import { SessionTile } from '../components/SessionCards'
 import PhotoWall from '../components/PhotoWall'
 import FormField from '../components/FormField'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import { useOnResume } from '../lib/viewLifecycle'
+import { readCache, writeCache } from '../lib/resourceCache'
+import { ProfileSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import FollowListModal from '../components/FollowListModal'
@@ -129,11 +132,21 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     setPushBusy(false)
   }
 
-  useAsyncEffect(async () => {
-    setLoading(true)
+  const loadProfile = useAsyncEffect(async () => {
+    const cacheKey = `profile:${username}`
+    const cached = readCache(cacheKey)
+    if (cached) {
+      setProfile(cached.profile)
+      setSessions(cached.sessions)
+      setSessionTotal(cached.total)
+      setSessionsNextOffset(cached.next_offset)
+      setLoading(false)
+    } else {
+      setLoading(true)
+      setAllPosts(null)
+      setPostsNextOffset(null)
+    }
     setNotFound(false)
-    setAllPosts(null)
-    setPostsNextOffset(null)
     const [
       { ok: profileOk, data: profileData },
       { ok: sessionsOk, data: sessionsData },
@@ -145,14 +158,23 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     // A profile the viewer has blocked still loads (so they can unblock),
     // but its content endpoints 404 — that's not a missing user.
     if (!profileOk || (!sessionsOk && !profileData?.is_blocked)) {
-      setNotFound(true)
+      if (!cached) setNotFound(true)
       return
     }
-    setProfile(profileData)
-    setSessions(sessionsOk ? sessionsData.sessions : [])
-    setSessionTotal(sessionsOk ? sessionsData.total : 0)
-    setSessionsNextOffset(sessionsOk ? sessionsData.next_offset : null)
+    const fresh = {
+      profile: profileData,
+      sessions: sessionsOk ? sessionsData.sessions : [],
+      total: sessionsOk ? sessionsData.total : 0,
+      next_offset: sessionsOk ? sessionsData.next_offset : null,
+    }
+    writeCache(cacheKey, fresh)
+    setProfile(fresh.profile)
+    setSessions(fresh.sessions)
+    setSessionTotal(fresh.total)
+    setSessionsNextOffset(fresh.next_offset)
   }, [username])
+  // Back from a session, or after following/blocking from elsewhere.
+  useOnResume(loadProfile)
 
   useEffect(() => {
     if (tab !== 'all' || allPosts !== null) return
@@ -304,7 +326,7 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     >
       <main className="max-w-2xl mx-auto px-4 py-6 pb-24 sm:pb-6">
         {loading ? (
-          <div className="text-center text-stone-400 dark:text-stone-500 py-12">Loading…</div>
+          <ProfileSkeleton />
         ) : profile ? (
           <>
             {/* Customize profile prompt for users who haven't set it yet */}

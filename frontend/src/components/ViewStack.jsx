@@ -1,7 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { BackContext } from '../lib/backContext'
+import { ResumeContext } from '../lib/viewLifecycle'
 import { isRootPath } from '../lib/navigation'
 import { haptic } from '../lib/haptics'
 
@@ -122,6 +123,21 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   const slide = !entry.root
   const isTop = role === 'top'
   const isUnder = role === 'under'
+
+  // "Resumed" listeners (lib/viewLifecycle): pages refresh quietly when they
+  // come back to the top after being covered.
+  const resumeListeners = useRef(new Set())
+  const wasTop = useRef(isTop)
+  const subscribeResume = useCallback((listener) => {
+    resumeListeners.current.add(listener)
+    return () => resumeListeners.current.delete(listener)
+  }, [])
+  useEffect(() => {
+    if (isTop && !wasTop.current) {
+      resumeListeners.current.forEach((listener) => listener())
+    }
+    wasTop.current = isTop
+  }, [isTop])
 
   // Registry of motion values, filled in layout effects so it is complete
   // before any sibling's passive effect subscribes.
@@ -253,7 +269,9 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       exit={slide ? { x: width, transition: POP } : { opacity: 0, transition: FADE }}
       transition={slide ? (isTop ? POP : PUSH) : FADE}
     >
-      <div ref={innerRef}>{children}</div>
+      <ResumeContext.Provider value={subscribeResume}>
+        <div ref={innerRef}>{children}</div>
+      </ResumeContext.Provider>
       {isUnder && <motion.div style={{ opacity: dim }} className="absolute inset-0 bg-black" />}
     </motion.div>
   )
