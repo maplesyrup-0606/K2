@@ -1,0 +1,260 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { AnimatePresence, animate, motion, useMotionValue } from 'motion/react'
+import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
+import { BackContext } from '../lib/backContext'
+import { isRootPath } from '../lib/navigation'
+import { haptic } from '../lib/haptics'
+
+// A navigation stack on top of react-router, so the web view moves like a
+// native app: pushing a page slides it in over the previous one, which
+// stays mounted underneath (shifted left and dimmed, scrolled where you
+// left it); going back — header button, browser history, or dragging from
+// the left edge — slides the top page away and reveals the real previous
+// screen, then restores its scroll position.
+//
+// Every entry renders at a stable position keyed by its history key, so a
+// page keeps its component state (fetched data, scroll, form input) as it
+// changes role between top, underneath and hidden. Only the top page is in
+// normal document flow and scrolls the window; sticky headers,
+// pull-to-refresh and the fixed sheets inside pages work unchanged.
+
+const EDGE_PX = 28            // swipe must start this close to the left edge
+const DECIDE_PX = 8           // movement before deciding horizontal vs vertical
+const COMMIT_RATIO = 0.3      // release past this fraction of the width = back
+const COMMIT_VELOCITY = 0.45  // or faster than this, px per ms
+const UNDERLAY_SHIFT = 0.3    // how far the page beneath parallaxes
+const UNDERLAY_DIM = 0.22
+const MAX_DEPTH = 8
+const IOS_EASE = [0.32, 0.72, 0, 1]
+const PUSH = { duration: 0.4, ease: IOS_EASE }
+const POP = { duration: 0.32, ease: IOS_EASE }
+const FADE = { duration: 0.16, ease: 'easeOut' }
+
+function viewportWidth() {
+  return typeof window === 'undefined' ? 390 : window.innerWidth
+}
+
+// The next stack given the router's latest location. Roots (tabs) never
+// stack: landing on one resets to a single entry.
+function nextStack(entries, location, navigationType, username) {
+  const entry = { key: location.key, location, root: isRootPath(location.pathname, username) }
+  if (navigationType === 'POP') {
+    const index = entries.findIndex((candidate) => candidate.key === location.key)
+    return index >= 0 ? entries.slice(0, index + 1) : [entry]
+  }
+  if (navigationType === 'REPLACE') return [...entries.slice(0, -1), entry]
+  if (entry.root) return [entry]
+  return [...entries, entry].slice(-MAX_DEPTH)
+}
+
+export default function ViewStack({ username, renderRoutes }) {
+  const location = useLocation()
+  const navigationType = useNavigationType()
+  const navigate = useNavigate()
+
+  // "Adjusting state during render": the stack is derived from the sequence
+  // of locations, so it updates in the same render the location changes.
+  const [entries, setEntries] = useState(() => [
+    { key: location.key, location, root: isRootPath(location.pathname, username) },
+  ])
+  const [seenKey, setSeenKey] = useState(location.key)
+  const [popping, setPopping] = useState(false)
+  if (seenKey !== location.key) {
+    setSeenKey(location.key)
+    setEntries((current) => nextStack(current, location, navigationType, username))
+    setPopping(navigationType === 'POP')
+  }
+
+  const top = entries[entries.length - 1]
+  // Shared between layers, read only inside effects: each page's motion
+  // value (so the page beneath can follow the top one) and the window
+  // scroll offset each page had when it was covered.
+  const motionByKey = useRef(new Map())
+  const scrollByKey = useRef(new Map())
+  const previousTopKey = useRef(top.key)
+
+  useLayoutEffect(() => {
+    if (previousTopKey.current === top.key) return
+    const covered = previousTopKey.current
+    previousTopKey.current = top.key
+    if (popping) {
+      window.scrollTo(0, scrollByKey.current.get(top.key) ?? 0)
+    } else {
+      scrollByKey.current.set(covered, window.scrollY)
+      window.scrollTo(0, 0)
+    }
+  }, [top.key, popping])
+
+  const width = viewportWidth()
+  const back = () => navigate(-1)
+
+  return (
+    <BackContext.Provider value={back}>
+      <AnimatePresence initial={false} mode="sync">
+        {entries.map((entry, index) => (
+          <Layer
+            key={entry.key}
+            entry={entry}
+            role={index === entries.length - 1 ? 'top' : index === entries.length - 2 ? 'under' : 'hidden'}
+            topKey={top.key}
+            width={width}
+            canSwipeBack={entries.length > 1}
+            motionByKey={motionByKey}
+            scrollByKey={scrollByKey}
+            onSwipeBack={() => {
+              haptic('light')
+              navigate(-1)
+            }}
+          >
+            {renderRoutes(entry.location)}
+          </Layer>
+        ))}
+      </AnimatePresence>
+    </BackContext.Provider>
+  )
+}
+
+function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollByKey, onSwipeBack, children }) {
+  const ref = useRef(null)
+  const innerRef = useRef(null)
+  const x = useMotionValue(0)
+  const dim = useMotionValue(0)
+  const slide = !entry.root
+  const isTop = role === 'top'
+  const isUnder = role === 'under'
+
+  // Registry of motion values, filled in layout effects so it is complete
+  // before any sibling's passive effect subscribes.
+  useLayoutEffect(() => {
+    const registry = motionByKey.current
+    registry.set(entry.key, x)
+    return () => {
+      registry.delete(entry.key)
+    }
+  }, [entry.key, x, motionByKey])
+
+  // While underneath: follow the top page's offset (parallax + dim), and
+  // sit at the scroll offset the page had when it was covered.
+  useEffect(() => {
+    if (!isUnder) return
+    const topX = motionByKey.current.get(topKey)
+    if (!topX) return
+    const follow = (value) => {
+      const progress = 1 - Math.min(value / width, 1)
+      x.set(-UNDERLAY_SHIFT * width * progress)
+      dim.set(UNDERLAY_DIM * progress)
+    }
+    follow(topX.get())
+    return topX.on('change', follow)
+  }, [isUnder, topKey, width, x, dim, motionByKey])
+
+  useLayoutEffect(() => {
+    const inner = innerRef.current
+    if (!inner) return
+    inner.style.transform = isUnder ? `translateY(-${scrollByKey.current.get(entry.key) ?? 0}px)` : ''
+  }, [isUnder, entry.key, scrollByKey])
+
+  // Edge swipe-back on the top page, driving its own motion value so a
+  // release mid-drag simply continues the motion.
+  useEffect(() => {
+    const element = ref.current
+    if (!element || !isTop || !canSwipeBack || !slide) return
+    let startX = 0
+    let startY = 0
+    let startedAt = 0
+    let tracking = false
+    let horizontal = false
+    let settling = false
+
+    function onTouchStart(event) {
+      if (settling || event.touches.length !== 1) return
+      const touch = event.touches[0]
+      if (touch.clientX > EDGE_PX) return
+      if (event.target.closest('.fixed, [data-no-swipe-back]')) return
+      startX = touch.clientX
+      startY = touch.clientY
+      startedAt = performance.now()
+      tracking = true
+      horizontal = false
+    }
+
+    function onTouchMove(event) {
+      if (!tracking) return
+      const touch = event.touches[0]
+      const dx = touch.clientX - startX
+      const dy = touch.clientY - startY
+      if (!horizontal) {
+        if (Math.abs(dx) < DECIDE_PX && Math.abs(dy) < DECIDE_PX) return
+        if (Math.abs(dy) > Math.abs(dx)) {
+          tracking = false
+          return
+        }
+        horizontal = true
+        element.dataset.dragging = 'true'
+      }
+      x.set(Math.max(0, dx))
+      if (event.cancelable) event.preventDefault()
+    }
+
+    function onTouchEnd(event) {
+      if (!tracking) return
+      tracking = false
+      if (!horizontal) return
+      const touch = event.changedTouches[0]
+      const dx = Math.max(0, touch.clientX - startX)
+      const elapsed = Math.max(1, performance.now() - startedAt)
+      const commit = dx > width * COMMIT_RATIO || dx / elapsed > COMMIT_VELOCITY
+      settling = true
+      delete element.dataset.dragging
+      if (commit) {
+        animate(x, width, { duration: 0.22, ease: IOS_EASE }).then(() => {
+          settling = false
+          onSwipeBack()
+        })
+      } else {
+        animate(x, 0, { type: 'spring', stiffness: 420, damping: 38 }).then(() => {
+          settling = false
+        })
+      }
+    }
+
+    element.addEventListener('touchstart', onTouchStart, { passive: true })
+    element.addEventListener('touchmove', onTouchMove, { passive: false })
+    element.addEventListener('touchend', onTouchEnd)
+    element.addEventListener('touchcancel', onTouchEnd)
+    return () => {
+      element.removeEventListener('touchstart', onTouchStart)
+      element.removeEventListener('touchmove', onTouchMove)
+      element.removeEventListener('touchend', onTouchEnd)
+      element.removeEventListener('touchcancel', onTouchEnd)
+    }
+  }, [isTop, canSwipeBack, slide, width, x, onSwipeBack])
+
+  const className = isTop
+    ? 'view-top relative z-10 min-h-dvh bg-stone-50 dark:bg-stone-950'
+    : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
+
+  return (
+    <motion.div
+      ref={ref}
+      hidden={role === 'hidden'}
+      aria-hidden={isTop ? undefined : 'true'}
+      data-view-top={isTop ? entry.key : undefined}
+      data-view-under={isUnder ? entry.key : undefined}
+      style={{ x }}
+      className={className}
+      initial={slide ? { x: width } : { opacity: 0 }}
+      // Only the top page has its x animated by props; underneath, x follows
+      // the top page via the subscription above (so no x here, or motion
+      // would fight it). Opacity must stay explicit in every role: dropping
+      // the animate prop would send a root page back to its initial 0.
+      // Becoming top again (a pop) animates from the parallaxed x back to 0.
+      animate={isTop && slide ? { x: 0, opacity: 1 } : { opacity: 1 }}
+      exit={slide ? { x: width, transition: POP } : { opacity: 0, transition: FADE }}
+      transition={slide ? (isTop ? POP : PUSH) : FADE}
+    >
+      <div ref={innerRef}>{children}</div>
+      {isUnder && <motion.div style={{ opacity: dim }} className="absolute inset-0 bg-black" />}
+    </motion.div>
+  )
+}

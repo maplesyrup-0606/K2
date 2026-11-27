@@ -28,6 +28,7 @@
     "@capgo/capacitor-social-login": "^8.7.13",
     "@tailwindcss/vite": "^4.3.0",
     "firebase": "^12.19.0",
+    "motion": "^14.14.0",
     "react": "^19.2.6",
     "react-dom": "^19.2.6",
     "react-router-dom": "^7.15.1",

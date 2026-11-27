@@ -3,7 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from
 import { api, UPDATE_REQUIRED_EVENT } from './api'
 import { attachNativeShell } from './lib/native'
 import { isRootPath } from './lib/navigation'
-import PageTransitions from './components/PageTransitions'
+import ViewStack from './components/ViewStack'
 import { Terms, Privacy, DeleteAccountInfo } from './pages/Legal'
 import { SUPPORT_EMAIL } from './lib/legal'
 import { useAsyncEffect } from './lib/useAsyncEffect'
@@ -109,8 +109,8 @@ export default function App() {
   return (
     <BrowserRouter>
       <NativeBridge username={me?.username} />
-      <PageTransitions username={me?.username}>
-      <Routes>
+      <ViewStack username={me?.username} renderRoutes={(location) => (
+      <Routes location={location}>
         <Route
           path="/login"
           element={me ? <Navigate to="/" replace /> : <Login />}
@@ -255,7 +255,7 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
-      </PageTransitions>
+      )} />
 
       {me && me.is_onboarded && <BottomNav currentUser={me} />}
       {me && me.is_onboarded && <EnableNotificationsPrompt />}
