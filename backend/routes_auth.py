@@ -14,6 +14,7 @@ from werkzeug.security import generate_password_hash, check_password_hash
 
 from extensions import db, oauth, limiter
 from models import User
+from native_auth import NativeTokenError, verify_apple_id_token, verify_google_id_token
 from helpers import (
     FRONTEND_URL, generate_unique_username, user_payload,
     make_email_verify_token, read_email_verify_token,
@@ -204,6 +205,49 @@ def apple_callback():
     if user is None:
         return _back_to_login('account_suspended')
     return redirect(FRONTEND_URL)
+
+
+# ─── Native sign-in (Capacitor apps) ─────────────────────────────────────────
+# The device runs the platform's Google / Apple sign-in and sends us the ID
+# token; native_auth verifies it against the provider's keys. On success the
+# response carries a bearer token, since the shells can't use the cookie.
+
+def _native_sign_in(verify, sub_field, data, display_name_from_client=None):
+    id_token = data.get('id_token')
+    if not isinstance(id_token, str) or not id_token:
+        return {'error': 'id_token is required'}, 400
+    try:
+        identity = verify(id_token)
+    except NativeTokenError as error:
+        current_app.logger.warning('%s native sign-in rejected: %s', sub_field, error)
+        return {'error': 'Sign-in could not be verified. Try again.'}, 401
+
+    user = _oauth_login(
+        sub_field, identity['sub'], identity['email'],
+        identity.get('name') or display_name_from_client, identity.get('picture'),
+    )
+    if user is None:
+        return {'error': 'this account has been suspended', 'code': 'suspended'}, 403
+    client = data.get('client')
+    return _login_response(user, {'issue_token': True, 'client': client if isinstance(client, str) else None})
+
+
+@auth_bp.route('/api/auth/google/native', methods=['POST'])
+@limiter.limit('20 per minute')
+def google_native():
+    data = request.get_json(silent=True) or {}
+    return _native_sign_in(verify_google_id_token, 'google_sub', data)
+
+
+@auth_bp.route('/api/auth/apple/native', methods=['POST'])
+@limiter.limit('20 per minute')
+def apple_native():
+    data = request.get_json(silent=True) or {}
+    # Apple only reveals the name on the very first authorization, and only to
+    # the app — so the client forwards it alongside the token.
+    full_name = data.get('full_name')
+    full_name = full_name.strip()[:120] if isinstance(full_name, str) else None
+    return _native_sign_in(verify_apple_id_token, 'apple_sub', data, display_name_from_client=full_name or None)
 
 
 @auth_bp.route('/api/auth/me')

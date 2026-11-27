@@ -64,6 +64,18 @@ export const api = {
       body: JSON.stringify({ email, password, display_name: displayName, accept_terms: acceptTerms === true }),
     }),
   getHealth: () => request('/api/health'),
+  // Native (Capacitor) sign-in: the device's Google/Apple SDK produced the ID
+  // token; the server verifies it and returns a user payload plus bearer token.
+  nativeGoogleLogin: (idToken, client) =>
+    request('/api/auth/google/native', {
+      method: 'POST',
+      body: JSON.stringify({ id_token: idToken, client }),
+    }),
+  nativeAppleLogin: (idToken, fullName, client) =>
+    request('/api/auth/apple/native', {
+      method: 'POST',
+      body: JSON.stringify({ id_token: idToken, full_name: fullName, client }),
+    }),
   // `issueToken` asks for a bearer token in the response (native builds only;
   // the web keeps the cookie). `client` is a label stored with the token.
   login: (email, password, { issueToken = false, client } = {}) =>

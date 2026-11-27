@@ -6,6 +6,7 @@ import FormField from '../components/FormField'
 import { SUPPORT_EMAIL } from '../lib/legal'
 import { isNative, platform } from '../lib/native'
 import { setAuthToken } from '../lib/authToken'
+import { nativeSignIn } from '../lib/nativeAuth'
 
 function LegalLinks() {
   return (
@@ -17,14 +18,21 @@ function LegalLinks() {
   )
 }
 
-const OAuthButton = ({ href, children }) => (
-  <a
-    href={href}
-    className="flex items-center justify-center gap-3 bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 rounded-lg px-6 py-3 font-medium hover:bg-stone-700 dark:hover:bg-stone-300 transition"
-  >
-    {children}
-  </a>
-)
+const OAUTH_BUTTON_CLASS =
+  'flex items-center justify-center gap-3 bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 rounded-lg px-6 py-3 font-medium hover:bg-stone-700 dark:hover:bg-stone-300 transition disabled:opacity-50'
+
+// A link on the web (the server runs the OAuth redirect); a button in the
+// native shells, where the device SDK signs in and `onClick` does the rest.
+const OAuthButton = ({ href, onClick, disabled, children }) =>
+  onClick ? (
+    <button type="button" onClick={onClick} disabled={disabled} className={OAUTH_BUTTON_CLASS}>
+      {children}
+    </button>
+  ) : (
+    <a href={href} className={OAUTH_BUTTON_CLASS}>
+      {children}
+    </a>
+  )
 
 // The backend's OAuth callbacks redirect here with ?error=<reason> when a
 // provider round-trip fails (user cancelled, no email on the account) instead
@@ -111,6 +119,20 @@ export default function Login() {
       return
     }
     setError(data?.error || 'Could not create account')
+  }
+
+  // Native shells only: the device SDK signs in, lib/nativeAuth stores the
+  // bearer token, and a full reload lets App.jsx pick up the session.
+  const handleNativeSignIn = async (provider) => {
+    resetFormError()
+    setSubmitting(true)
+    const result = await nativeSignIn(provider)
+    setSubmitting(false)
+    if (result.ok) {
+      window.location.assign('/')
+      return
+    }
+    if (!result.cancelled) setError(result.error)
   }
 
   const handleForgotPassword = async (e) => {
@@ -207,8 +229,20 @@ export default function Login() {
       <p className="mt-3 text-stone-500 dark:text-stone-400">Climbing log for friends</p>
 
       <div className="mt-10 w-full max-w-xs flex flex-col gap-3">
-        <OAuthButton href={api.loginUrl}>Sign in with Google</OAuthButton>
-        {api.appleEnabled && <OAuthButton href={api.appleLoginUrl}>Sign in with Apple</OAuthButton>}
+        {isNative ? (
+          <>
+            <OAuthButton onClick={() => handleNativeSignIn('google')} disabled={submitting}>Sign in with Google</OAuthButton>
+            {/* Apple requires Sign in with Apple wherever Google is offered on iOS. */}
+            {platform === 'ios' && (
+              <OAuthButton onClick={() => handleNativeSignIn('apple')} disabled={submitting}>Sign in with Apple</OAuthButton>
+            )}
+          </>
+        ) : (
+          <>
+            <OAuthButton href={api.loginUrl}>Sign in with Google</OAuthButton>
+            {api.appleEnabled && <OAuthButton href={api.appleLoginUrl}>Sign in with Apple</OAuthButton>}
+          </>
+        )}
         <p className="text-[11px] leading-snug text-center text-stone-400 dark:text-stone-500">
           By continuing with Google or Apple you agree to K2’s <LegalLinks />.
         </p>

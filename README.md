@@ -199,6 +199,8 @@ Because the service worker caches aggressively, users may need to clear the site
 | `K2_VERSION` | Server version reported by `/api/health` (set to the git sha on deploy) |
 | `K2_MIN_CLIENT_VERSION` | Oldest native app version allowed; older builds (by their `X-K2-Client-Version` header) get 426 on every API route except `/api/health`. Bump only for incompatible API changes |
 | `SUPPORT_EMAIL` | Contact shown by `/api/health`. Defaults to `k2bouldering@gmail.com` (also hard-coded in `frontend/src/lib/legal.js`) |
+| `GOOGLE_NATIVE_CLIENT_IDS` | Extra Google client ids accepted in native ID tokens (comma-separated, e.g. the iOS client id). `GOOGLE_CLIENT_ID` is always accepted |
+| `APPLE_NATIVE_CLIENT_ID` | Audience of native Sign in with Apple tokens — the iOS bundle id. Defaults to `com.k2bouldering.app` |
 
 Frontend build-time variables (`frontend/.env`, baked in by Vite):
 
