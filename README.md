@@ -195,6 +195,18 @@ Because the service worker caches aggressively, users may need to clear the site
 | `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` | Web Push signing keys |
 | `VAPID_CLAIMS_EMAIL` | Contact address included in push requests |
 | `K2_DATABASE_URI` | Overrides the database location. Set by `dev.sh` to `backend/dev.db` |
+| `ALLOWED_ORIGINS` | Comma-separated CORS origins. Defaults to `FRONTEND_URL` plus the Capacitor origins (`capacitor://localhost`, `https://localhost`, `http://localhost`) |
+| `K2_VERSION` | Server version reported by `/api/health` (set to the git sha on deploy) |
+| `K2_MIN_CLIENT_VERSION` | Oldest native app version allowed; older builds (by their `X-K2-Client-Version` header) get 426 on every API route except `/api/health`. Bump only for incompatible API changes |
+| `SUPPORT_EMAIL` | Contact shown by `/api/health`. Defaults to `k2bouldering@gmail.com` (also hard-coded in `frontend/src/lib/legal.js`) |
+
+Frontend build-time variables (`frontend/.env`, baked in by Vite):
+
+| Variable | Purpose |
+|---|---|
+| `VITE_API_BASE_URL` | API origin for the native builds (e.g. `https://k2.example.com`). Empty on the web, where nginx serves the API from the same origin |
+| `VITE_APP_VERSION` | Native app version sent as `X-K2-Client-Version`. Leave unset for the web build |
+| `VITE_APPLE_ENABLED` | `true` shows the Sign in with Apple button |
 
 ---
 

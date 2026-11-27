@@ -1,6 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom'
-import { api } from './api'
+import { api, UPDATE_REQUIRED_EVENT } from './api'
+import { Terms, Privacy, DeleteAccountInfo } from './pages/Legal'
+import { SUPPORT_EMAIL } from './lib/legal'
 import { useAsyncEffect } from './lib/useAsyncEffect'
 import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
@@ -25,6 +27,14 @@ export default function App() {
   // me === null: not logged in
   // me === <object>: logged in
   const [me, setMe] = useState(undefined)
+  // Set when the server answers 426: this native build is older than the
+  // API supports. Nothing else is usable until the app is updated.
+  const [updateRequired, setUpdateRequired] = useState(false)
+  useEffect(() => {
+    const onUpdateRequired = () => setUpdateRequired(true)
+    window.addEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired)
+    return () => window.removeEventListener(UPDATE_REQUIRED_EVENT, onUpdateRequired)
+  }, [])
 
   const refresh = useAsyncEffect(async () => {
     try {
@@ -42,6 +52,20 @@ export default function App() {
       setMe(null)
     }
   }, [])
+
+  if (updateRequired) {
+    return (
+      <div className="min-h-screen bg-stone-50 dark:bg-stone-950 flex flex-col items-center justify-center p-6 text-center">
+        <h1 className="text-3xl font-bold tracking-tight text-stone-900 dark:text-stone-100">Update K2</h1>
+        <p className="mt-3 max-w-xs text-stone-500 dark:text-stone-400">
+          This version of the app is too old to talk to K2. Please install the latest update from the App Store or Google Play.
+        </p>
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="mt-6 text-sm text-violet-600 dark:text-violet-400 hover:underline">
+          Need help? {SUPPORT_EMAIL}
+        </a>
+      </div>
+    )
+  }
 
   if (me === undefined) {
     return (
@@ -191,6 +215,9 @@ export default function App() {
           }
         />
         <Route path="/install" element={<Install />} />
+        <Route path="/terms" element={<Terms />} />
+        <Route path="/privacy" element={<Privacy />} />
+        <Route path="/account/delete" element={<DeleteAccountInfo />} />
         <Route path="/verify-email" element={<VerifyEmail />} />
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<Navigate to="/" replace />} />

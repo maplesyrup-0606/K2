@@ -3,7 +3,7 @@ import socket
 import sqlite3
 
 from dotenv import load_dotenv
-from flask import Flask
+from flask import Flask, request
 from sqlalchemy import event
 from sqlalchemy.engine import Engine
 from werkzeug.exceptions import HTTPException
@@ -185,6 +185,7 @@ def handle_http_exception(error):
     return {'error': message}, error.code
 
 
+import routes_health
 from routes_health import health_bp
 from routes_auth import auth_bp
 from routes_users import users_bp
@@ -200,6 +201,24 @@ from routes_invites import invites_bp
 from routes_push import push_bp
 from routes_feedback import feedback_bp
 from routes_reports import reports_bp
+
+@app.before_request
+def refuse_outdated_native_clients():
+    """426 for native builds older than K2_MIN_CLIENT_VERSION (see
+    routes_health). /api/health itself stays reachable so the client can
+    learn the minimum, and requests without the header (the web app, which
+    is always current) are untouched."""
+    if request.path == '/api/health' or not request.path.startswith('/api/'):
+        return None
+    client_version = request.headers.get(routes_health.CLIENT_VERSION_HEADER)
+    if client_version is None or not routes_health.client_is_too_old(client_version):
+        return None
+    return {
+        'error': 'This version of K2 is too old — please update the app.',
+        'code': 'update_required',
+        'min_client_version': routes_health.MIN_CLIENT_VERSION,
+    }, 426
+
 
 app.register_blueprint(health_bp)
 app.register_blueprint(auth_bp)

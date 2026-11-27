@@ -136,7 +136,7 @@ def test_signup_sends_verification_email_in_background(client, db, monkeypatch):
     dispatched = []
     monkeypatch.setattr(routes_auth, 'run_in_background', lambda func, *args: dispatched.append((func, args)))
 
-    resp = client.post('/api/auth/signup', json={
+    resp = client.post('/api/auth/signup', json={'accept_terms': True, 
         'email': 'new@example.com', 'password': 'longenough1', 'display_name': 'New',
     })
     assert resp.status_code == 201

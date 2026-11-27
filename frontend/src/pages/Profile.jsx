@@ -10,6 +10,7 @@ import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import FollowListModal from '../components/FollowListModal'
 import ReportSheet from '../components/ReportSheet'
+import { SUPPORT_EMAIL } from '../lib/legal'
 import {
   isPushSupported,
   isStandalone,
@@ -516,16 +517,29 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               </Link>
             )}
 
-            {/* Account deletion */}
+            {/* Support, legal, account deletion */}
             {isOwnProfile && (
-              <button
-                type="button"
-                onClick={openDeleteSheet}
-                className="w-full py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-500 dark:text-stone-400"
-              >
-                <span>Delete account</span>
-                <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
-              </button>
+              <>
+                <a
+                  href={`mailto:${SUPPORT_EMAIL}`}
+                  className="py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-700 dark:text-stone-300"
+                >
+                  <span>Contact support</span>
+                  <span className="text-xs text-stone-400 dark:text-stone-500">{SUPPORT_EMAIL}</span>
+                </a>
+                <div className="py-3 flex items-center gap-4 px-1 text-sm text-stone-500 dark:text-stone-400">
+                  <Link to="/terms" className="hover:underline">Terms of Service</Link>
+                  <Link to="/privacy" className="hover:underline">Privacy Policy</Link>
+                </div>
+                <button
+                  type="button"
+                  onClick={openDeleteSheet}
+                  className="w-full py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-500 dark:text-stone-400"
+                >
+                  <span>Delete account</span>
+                  <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
+                </button>
+              </>
             )}
 
             {profile.is_blocked ? (

@@ -8,7 +8,7 @@ from models import User
 
 
 def test_signup_creates_unverified_user(client, db):
-    r = client.post('/api/auth/signup', json={
+    r = client.post('/api/auth/signup', json={'accept_terms': True, 
         'email': 'new@example.com', 'password': 'hunter22', 'display_name': 'New',
     })
     assert r.status_code == 201
@@ -22,24 +22,24 @@ def test_signup_creates_unverified_user(client, db):
 
 
 def test_signup_rejects_weak_password(client, db):
-    r = client.post('/api/auth/signup', json={'email': 'weak@example.com', 'password': 'short'})
+    r = client.post('/api/auth/signup', json={'accept_terms': True, 'email': 'weak@example.com', 'password': 'short'})
     assert r.status_code == 400
 
 
 def test_signup_rejects_invalid_email(client, db):
-    r = client.post('/api/auth/signup', json={'email': 'not-an-email', 'password': 'hunter22'})
+    r = client.post('/api/auth/signup', json={'accept_terms': True, 'email': 'not-an-email', 'password': 'hunter22'})
     assert r.status_code == 400
 
 
 def test_signup_duplicate_verified_email_rejected(client, db):
     make_user(db, username='bob', email='bob@example.com', password='hunter22', email_verified=True)
-    r = client.post('/api/auth/signup', json={'email': 'bob@example.com', 'password': 'other123'})
+    r = client.post('/api/auth/signup', json={'accept_terms': True, 'email': 'bob@example.com', 'password': 'other123'})
     assert r.status_code == 409
 
 
 def test_signup_duplicate_unverified_email_overwrites(client, db):
     make_user(db, username='squat', email='squat@example.com', password='attacker1', email_verified=False)
-    r = client.post('/api/auth/signup', json={'email': 'squat@example.com', 'password': 'realowner1'})
+    r = client.post('/api/auth/signup', json={'accept_terms': True, 'email': 'squat@example.com', 'password': 'realowner1'})
     assert r.status_code == 200
     user = User.query.filter_by(email='squat@example.com').first()
     assert check_password_hash(user.password_hash, 'realowner1')

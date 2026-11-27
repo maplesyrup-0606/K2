@@ -94,6 +94,12 @@ class User(db.Model, UserMixin):
     is_banned = db.Column(db.Boolean, nullable=False, default=False, server_default=db.false())
     banned_at = db.Column(db.DateTime(timezone=True), nullable=True)
 
+    # When the user accepted the Terms of Service and Privacy Policy: at
+    # signup (explicit checkbox) or at first OAuth sign-in (the login page
+    # states that continuing is acceptance). NULL for accounts that predate
+    # the policies.
+    terms_accepted_at = db.Column(db.DateTime(timezone=True), nullable=True)
+
     def __repr__(self):
         return f'<User {self.username}>'
 

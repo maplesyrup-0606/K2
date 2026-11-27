@@ -20,6 +20,7 @@ os.environ['K2_DATABASE_URI'] = f'sqlite:///{_db_path}'
 from werkzeug.security import generate_password_hash
 
 from app import app as flask_app, db as _db
+from extensions import limiter
 from models import User, Post, Gym, Plan, PlanAttendee, Reaction, Notification
 
 
@@ -29,10 +30,9 @@ def app():
         'TESTING': True,
         'WTF_CSRF_ENABLED': False,
         'SESSION_COOKIE_SECURE': False,
-        # `app` is session-scoped, so the in-memory limiter is shared across
-        # the whole test session — without this, hitting an endpoint's limit
-        # in one test would start causing 429s in unrelated later tests.
-        'RATELIMIT_ENABLED': False,
+        # Note: RATELIMIT_ENABLED can't be turned off here — flask-limiter
+        # reads it once in init_app, which app.py ran at import. The limiter
+        # is live for the whole suite; see reset_rate_limits below.
     })
     with flask_app.app_context():
         # Hard guard: never run tests against the real database.
@@ -44,6 +44,14 @@ def app():
         _db.drop_all()
     os.close(_db_fd)
     os.unlink(_db_path)
+
+
+@pytest.fixture(autouse=True)
+def reset_rate_limits(app):
+    """The limiter's in-memory storage is shared across the session-scoped
+    app, so without this every signup in the suite counts against one
+    bucket and a later test gets 429s that depend on run order."""
+    limiter.reset()
 
 
 @pytest.fixture

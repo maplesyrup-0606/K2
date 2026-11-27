@@ -1,7 +1,19 @@
 import { useState } from 'react'
+import { Link } from 'react-router-dom'
 import { api } from '../api'
 import Button from '../components/Button'
 import FormField from '../components/FormField'
+import { SUPPORT_EMAIL } from '../lib/legal'
+
+function LegalLinks() {
+  return (
+    <>
+      <Link to="/terms" className="underline hover:text-stone-700 dark:hover:text-stone-200">Terms</Link>
+      {' and '}
+      <Link to="/privacy" className="underline hover:text-stone-700 dark:hover:text-stone-200">Privacy Policy</Link>
+    </>
+  )
+}
 
 const OAuthButton = ({ href, children }) => (
   <a
@@ -46,6 +58,7 @@ export default function Login() {
   const [password, setPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
+  const [acceptTerms, setAcceptTerms] = useState(false)
   const [error, setError] = useState(initialErrorFromUrl)
   const [notice] = useState(initialNoticeFromUrl)
   const [submitting, setSubmitting] = useState(false)
@@ -79,8 +92,12 @@ export default function Login() {
       setError('Passwords don’t match')
       return
     }
+    if (!acceptTerms) {
+      setError('Please accept the Terms and Privacy Policy to continue.')
+      return
+    }
     setSubmitting(true)
-    const { ok, data } = await api.signup(email, password, displayName)
+    const { ok, data } = await api.signup(email, password, displayName, acceptTerms)
     setSubmitting(false)
     if (ok) {
       setMode('pending-verification')
@@ -185,6 +202,9 @@ export default function Login() {
       <div className="mt-10 w-full max-w-xs flex flex-col gap-3">
         <OAuthButton href={api.loginUrl}>Sign in with Google</OAuthButton>
         {api.appleEnabled && <OAuthButton href={api.appleLoginUrl}>Sign in with Apple</OAuthButton>}
+        <p className="text-[11px] leading-snug text-center text-stone-400 dark:text-stone-500">
+          By continuing with Google or Apple you agree to K2’s <LegalLinks />.
+        </p>
       </div>
 
       <div className="mt-6 w-full max-w-xs flex items-center gap-3 text-xs text-stone-400 dark:text-stone-500">
@@ -230,6 +250,19 @@ export default function Login() {
             onChange={(e) => setConfirmPassword(e.target.value)}
           />
         )}
+        {isSignup && (
+          <label className="flex items-start gap-2.5 text-xs text-stone-500 dark:text-stone-400 leading-snug">
+            <input
+              type="checkbox"
+              checked={acceptTerms}
+              onChange={(e) => setAcceptTerms(e.target.checked)}
+              className="mt-0.5 accent-violet-600"
+            />
+            <span>
+              I’m at least 13 and I agree to K2’s <LegalLinks />.
+            </span>
+          </label>
+        )}
         {!isSignup && (
           <button
             type="button"
@@ -252,6 +285,12 @@ export default function Login() {
       >
         {isSignup ? 'Already have an account? Sign in' : "Don't have an account? Sign up"}
       </button>
+
+      <p className="mt-8 text-[11px] text-stone-400 dark:text-stone-600 flex gap-3">
+        <Link to="/terms" className="hover:underline">Terms</Link>
+        <Link to="/privacy" className="hover:underline">Privacy</Link>
+        <a href={`mailto:${SUPPORT_EMAIL}`} className="hover:underline">Support</a>
+      </p>
     </div>
   )
 }

@@ -101,9 +101,13 @@ def run_migrations_online():
         # Alembic's batch mode ("move and copy") drops the old table, which
         # SQLite refuses while other tables still reference it — so run the
         # migrations with enforcement off, as the Alembic docs recommend.
-        # Must run before the transaction opens: the pragma is a no-op inside one.
+        # Issued on the raw DBAPI connection, not through SQLAlchemy: a
+        # Connection.execute() here would autobegin a transaction, Alembic
+        # would then see "already in a transaction" and skip its own commit,
+        # and the whole upgrade would roll back on close while still logging
+        # "Running upgrade" (tests/test_migrations.py guards against this).
         if connection.dialect.name == 'sqlite':
-            connection.exec_driver_sql('PRAGMA foreign_keys=OFF')
+            connection.connection.dbapi_connection.execute('PRAGMA foreign_keys=OFF')
         context.configure(
             connection=connection,
             target_metadata=get_metadata(),

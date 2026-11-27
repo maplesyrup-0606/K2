@@ -4,6 +4,10 @@ import { getAuthToken, clearAuthToken } from './lib/authToken'
 // Vite dev server proxies /api and /media). The native builds bundle the
 // frontend and set VITE_API_BASE_URL to the API host.
 const BASE_URL = import.meta.env.VITE_API_BASE_URL ?? ''
+// Native builds set this to their store version so the server can refuse
+// builds too old for the current API (426). The web build leaves it unset.
+const APP_VERSION = import.meta.env.VITE_APP_VERSION ?? ''
+export const UPDATE_REQUIRED_EVENT = 'k2:update-required'
 
 // Resolves a server-side media reference to a fetchable URL. Accepts both
 // shapes the API hands out — avatar_url ("/media/<id>/avatar-<uuid>.jpg") and
@@ -25,9 +29,11 @@ async function request(path, options = {}) {
       // Let the browser set the Content-Type (with boundary) for multipart
       ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...(APP_VERSION ? { 'X-K2-Client-Version': APP_VERSION } : {}),
       ...(options.headers || {}),
     },
   })
+  if (res.status === 426) window.dispatchEvent(new Event(UPDATE_REQUIRED_EVENT))
   let data = null
   try {
     data = await res.json()
@@ -52,11 +58,12 @@ export const api = {
     clearAuthToken()
     return res
   },
-  signup: (email, password, displayName) =>
+  signup: (email, password, displayName, acceptTerms) =>
     request('/api/auth/signup', {
       method: 'POST',
-      body: JSON.stringify({ email, password, display_name: displayName }),
+      body: JSON.stringify({ email, password, display_name: displayName, accept_terms: acceptTerms === true }),
     }),
+  getHealth: () => request('/api/health'),
   // `issueToken` asks for a bearer token in the response (native builds only;
   // the web keeps the cookie). `client` is a label stored with the token.
   login: (email, password, { issueToken = false, client } = {}) =>

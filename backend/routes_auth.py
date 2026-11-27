@@ -1,6 +1,6 @@
 import json
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
 
 import requests
 from authlib.integrations.base_client import OAuthError
@@ -123,6 +123,12 @@ def _oauth_login(sub_field, sub, email, display_name, avatar_url):
         if send_welcome:
             run_in_background(send_welcome_email, email)
 
+    # The login page states that continuing with Google/Apple accepts the
+    # Terms and Privacy Policy. Stamp it the first time we see an account
+    # without one — new accounts, and accounts that predate the policies.
+    if user.terms_accepted_at is None:
+        user.terms_accepted_at = datetime.now(timezone.utc)
+        db.session.commit()
     if user.is_banned:
         return None
     login_user(user, remember=True, duration=timedelta(days=90))
@@ -244,6 +250,9 @@ def signup():
         return {'error': 'valid email required'}, 400
     if not (8 <= len(password) <= 128):
         return {'error': 'password must be 8-128 characters'}, 400
+    if data.get('accept_terms') is not True:
+        return {'error': 'you need to accept the Terms of Service and Privacy Policy'}, 400
+    accepted_at = datetime.now(timezone.utc)
 
     existing = User.query.filter_by(email=email).first()
     if existing is not None:
@@ -257,6 +266,7 @@ def signup():
         # wins the account — this is what actually closes the squatting hole.
         existing.password_hash = generate_password_hash(password)
         existing.display_name = display_name or existing.display_name
+        existing.terms_accepted_at = accepted_at
         db.session.commit()
         run_in_background(send_verification_email, existing.email, make_email_verify_token(existing))
         return {'ok': True}, 200
@@ -267,6 +277,7 @@ def signup():
         display_name=display_name or email.split('@')[0],
         password_hash=generate_password_hash(password),
         email_verified=False,
+        terms_accepted_at=accepted_at,
     )
     db.session.add(user)
     db.session.commit()
