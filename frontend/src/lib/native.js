@@ -21,7 +21,7 @@ export function pathFromDeepLink(url) {
 
 // Wires the native lifecycle to the router. `navigate`/`getLocation` come
 // from react-router; the function returns a cleanup for useEffect.
-export async function attachNativeShell({ navigate, getLocation }) {
+export async function attachNativeShell({ navigate, getLocation, isRoot }) {
   if (!isNative) return () => {}
 
   const [{ App }, { StatusBar, Style }] = await Promise.all([
@@ -48,8 +48,7 @@ export async function attachNativeShell({ navigate, getLocation }) {
   // on their own backdrop; they don't participate here.
   const back = await App.addListener('backButton', ({ canGoBack }) => {
     const { pathname } = getLocation()
-    const atRoot = ['/', '/plans', '/people', '/notifications'].includes(pathname) || pathname.startsWith('/u/')
-    if (canGoBack && !atRoot) navigate(-1)
+    if (canGoBack && !isRoot(pathname)) navigate(-1)
     else App.exitApp()
   })
 

@@ -1,4 +1,5 @@
 import { useLocation, useNavigate } from 'react-router-dom'
+import { useAnimatedBack } from '../lib/backContext'
 
 // Shared header for every sub-page: back chevron left, title centered, an
 // optional action on the right. Children replace the title (e.g. a search
@@ -8,11 +9,13 @@ export const HEADER_HEIGHT_CLASS = 'h-14'
 export default function PageHeader({ title, backTo = '/', right, children }) {
   const navigate = useNavigate()
   const location = useLocation()
+  const animatedBack = useAnimatedBack()
 
   function goBack() {
     // location.key is 'default' for the first history entry (e.g. opened
     // from a push), where navigate(-1) would leave the app.
     if (location.key === 'default') navigate(backTo)
+    else if (animatedBack) animatedBack()
     else navigate(-1)
   }
 

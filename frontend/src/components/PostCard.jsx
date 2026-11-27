@@ -4,6 +4,7 @@ import { api, mediaUrl } from '../api'
 import { clampAspectRatio } from '../lib/imageAspect'
 import ShareStoryModal from './ShareStoryModal'
 import ReportSheet from './ReportSheet'
+import { haptic } from '../lib/haptics'
 
 function timeAgo(iso) {
   const seconds = Math.max(0, (Date.now() - new Date(iso)) / 1000)
@@ -83,6 +84,7 @@ export default function PostCard({
   }
 
   async function handleReact(emoji) {
+    haptic('light')
     if (reactingEmoji || !onReactionChange) return
     setReactingEmoji(emoji)
     const alreadyMine = myReactions.includes(emoji)

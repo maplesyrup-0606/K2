@@ -18,3 +18,80 @@ html,
 body {
   overscroll-behavior: none;
 }
+
+/* ─── Native feel ──────────────────────────────────────────────────────── */
+
+html {
+  /* No grey/blue flash on tap, no accidental zoom on inputs, no font
+     inflation in landscape. */
+  -webkit-tap-highlight-color: transparent;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* Controls and chrome aren't text: no long-press callout, no selection. */
+button,
+[role='button'],
+nav,
+header,
+label {
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+/* Instant pressed state on touch, where there is no hover. */
+@media (hover: none) {
+  button:not(:disabled):active,
+  [role='button']:not([aria-disabled='true']):active {
+    opacity: 0.6;
+    transition: opacity 0s;
+  }
+}
+
+/* ─── Page transitions (components/PageTransitions.jsx) ─────────────────
+   Only on touch devices: on a desktop pointer the animations feel slow.
+   Fill mode is `backwards`, never `forwards`/`both`: a transform that stays
+   applied would turn the page into the containing block for every
+   position: fixed sheet inside it. */
+.page {
+  min-height: 100dvh;
+  touch-action: pan-y;
+}
+
+@media (pointer: coarse) and (prefers-reduced-motion: no-preference) {
+  .page-enter-forward {
+    animation: page-in-right 320ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .page-enter-back {
+    animation: page-in-left 280ms cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  }
+  .page-enter-fade {
+    animation: page-fade 160ms ease-out backwards;
+  }
+  .page-exit-right {
+    animation: page-out-right 240ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+}
+
+/* While the finger drags the page, show the edge and dim what's behind. */
+.page-dragging {
+  box-shadow: -10px 0 28px rgba(0, 0, 0, calc(0.2 * (1 - var(--swipe, 0))));
+  pointer-events: none;
+}
+
+@keyframes page-in-right {
+  from { transform: translateX(100%); box-shadow: -10px 0 28px rgba(0, 0, 0, 0.15); }
+  to { transform: translateX(0); box-shadow: -10px 0 28px rgba(0, 0, 0, 0); }
+}
+@keyframes page-in-left {
+  from { transform: translateX(-22%); opacity: 0.5; }
+  to { transform: translateX(0); opacity: 1; }
+}
+@keyframes page-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes page-out-right {
+  to { transform: translateX(100%); }
+}

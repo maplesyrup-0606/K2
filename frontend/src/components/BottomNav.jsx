@@ -55,7 +55,7 @@ export default function BottomNav({ currentUser }) {
     }`
 
   return (
-    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white dark:bg-stone-900 border-t border-stone-200 dark:border-stone-800 flex pb-[env(safe-area-inset-bottom)]">
+    <nav className="sm:hidden fixed bottom-0 inset-x-0 z-40 bg-white/85 dark:bg-stone-900/85 backdrop-blur-md border-t border-stone-200/80 dark:border-stone-800/80 flex pb-[env(safe-area-inset-bottom)]">
       <Link to="/" className={itemClass(isHome)} aria-label="Feed">
         <IconHome filled={isHome} />
         <span className="text-[10px] mt-0.5">Feed</span>

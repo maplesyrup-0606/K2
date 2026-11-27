@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { haptic } from '../lib/haptics'
 
 const THRESHOLD = 72
 
@@ -41,6 +42,7 @@ export function usePullToRefresh(onRefresh) {
       startY.current = 0
       pulling.current = false
       if (captured >= THRESHOLD * 0.75) {
+        haptic('medium')
         setRefreshing(true)
         Promise.resolve(stableRefresh.current()).finally(() => setRefreshing(false))
       }

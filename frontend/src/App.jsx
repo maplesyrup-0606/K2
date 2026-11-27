@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate } from 'react-router-dom'
 import { api, UPDATE_REQUIRED_EVENT } from './api'
 import { attachNativeShell } from './lib/native'
+import { isRootPath } from './lib/navigation'
+import PageTransitions from './components/PageTransitions'
 import { Terms, Privacy, DeleteAccountInfo } from './pages/Legal'
 import { SUPPORT_EMAIL } from './lib/legal'
 import { useAsyncEffect } from './lib/useAsyncEffect'
@@ -25,7 +27,7 @@ import EnableNotificationsPrompt from './components/EnableNotificationsPrompt'
 
 // Lives inside the router so the native shell (deep links, Android back) can
 // drive navigation. Renders nothing; a no-op on the web.
-function NativeBridge() {
+function NativeBridge({ username }) {
   const navigate = useNavigate()
   const location = useLocation()
   const locationRef = useRef(location)
@@ -35,7 +37,11 @@ function NativeBridge() {
   useEffect(() => {
     let cleanup = () => {}
     let cancelled = false
-    attachNativeShell({ navigate, getLocation: () => locationRef.current }).then((detach) => {
+    attachNativeShell({
+      navigate,
+      getLocation: () => locationRef.current,
+      isRoot: (pathname) => isRootPath(pathname, username),
+    }).then((detach) => {
       if (cancelled) detach()
       else cleanup = detach
     })
@@ -43,7 +49,7 @@ function NativeBridge() {
       cancelled = true
       cleanup()
     }
-  }, [navigate])
+  }, [navigate, username])
   return null
 }
 
@@ -102,7 +108,8 @@ export default function App() {
 
   return (
     <BrowserRouter>
-      <NativeBridge />
+      <NativeBridge username={me?.username} />
+      <PageTransitions username={me?.username}>
       <Routes>
         <Route
           path="/login"
@@ -248,6 +255,7 @@ export default function App() {
         <Route path="/reset-password" element={<ResetPassword />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
+      </PageTransitions>
 
       {me && me.is_onboarded && <BottomNav currentUser={me} />}
       {me && me.is_onboarded && <EnableNotificationsPrompt />}
