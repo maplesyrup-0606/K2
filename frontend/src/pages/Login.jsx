@@ -6,7 +6,7 @@ import FormField from '../components/FormField'
 import { SUPPORT_EMAIL } from '../lib/legal'
 import { isNative, platform } from '../lib/native'
 import { setAuthToken } from '../lib/authToken'
-import { nativeSignIn } from '../lib/nativeAuth'
+import { nativeSignIn, nativeProviderAvailable } from '../lib/nativeAuth'
 
 function LegalLinks() {
   return (
@@ -231,9 +231,12 @@ export default function Login() {
       <div className="mt-10 w-full max-w-xs flex flex-col gap-3">
         {isNative ? (
           <>
-            <OAuthButton onClick={() => handleNativeSignIn('google')} disabled={submitting}>Sign in with Google</OAuthButton>
-            {/* Apple requires Sign in with Apple wherever Google is offered on iOS. */}
-            {platform === 'ios' && (
+            {/* Only providers this build is configured for (see lib/nativeAuth).
+                Apple requires Sign in with Apple wherever Google is offered on iOS. */}
+            {nativeProviderAvailable('google') && (
+              <OAuthButton onClick={() => handleNativeSignIn('google')} disabled={submitting}>Sign in with Google</OAuthButton>
+            )}
+            {nativeProviderAvailable('apple') && (
               <OAuthButton onClick={() => handleNativeSignIn('apple')} disabled={submitting}>Sign in with Apple</OAuthButton>
             )}
           </>
