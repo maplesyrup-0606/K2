@@ -22,12 +22,21 @@ const OAUTH_ERROR_MESSAGES = {
   oauth_failed: 'Sign-in failed on the provider’s side. Try again in a moment.',
 }
 
-function initialErrorFromUrl() {
-  const reason = new URLSearchParams(window.location.search).get('error')
+// Neutral confirmations the app lands here with (?notice=<key>), e.g. after
+// the user deletes their account from the profile page.
+const NOTICE_MESSAGES = {
+  account_deleted: 'Your account and everything in it have been deleted.',
+}
+
+function messageFromUrl(param, messages) {
+  const key = new URLSearchParams(window.location.search).get(param)
   // hasOwn, not a bare lookup: ?error=__proto__ would otherwise resolve to
   // Object.prototype, and rendering an object as a React child crashes the page.
-  return reason && Object.hasOwn(OAUTH_ERROR_MESSAGES, reason) ? OAUTH_ERROR_MESSAGES[reason] : ''
+  return key && Object.hasOwn(messages, key) ? messages[key] : ''
 }
+
+const initialErrorFromUrl = () => messageFromUrl('error', OAUTH_ERROR_MESSAGES)
+const initialNoticeFromUrl = () => messageFromUrl('notice', NOTICE_MESSAGES)
 
 export default function Login() {
   // 'login' | 'signup' | 'forgot-password' | 'pending-verification' | 'reset-sent'
@@ -37,6 +46,7 @@ export default function Login() {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [error, setError] = useState(initialErrorFromUrl)
+  const [notice] = useState(initialNoticeFromUrl)
   const [submitting, setSubmitting] = useState(false)
 
   const resetFormError = () => setError('')
@@ -228,6 +238,7 @@ export default function Login() {
             Forgot password?
           </button>
         )}
+        {notice && !error && <p className="text-sm text-stone-600 dark:text-stone-400">{notice}</p>}
         {error && <p className="text-sm text-red-600 dark:text-red-400">{error}</p>}
         <Button type="submit" disabled={submitting}>
           {submitting ? 'Please wait…' : isSignup ? 'Create account' : 'Sign in'}

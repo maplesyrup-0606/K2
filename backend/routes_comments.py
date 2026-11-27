@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from flask import Blueprint, request
 from flask_login import current_user, login_required
 
+from cascades import delete_comment_records
 from extensions import db
 from models import Post, Comment, Notification
 from helpers import comment_payload, prune_notifications, send_push
@@ -148,10 +149,7 @@ def delete_comment(comment_id):
     if comment.user_id != current_user.id:
         return {'error': 'not your comment'}, 403
 
-    if comment.parent_id is None:
-        Comment.query.filter_by(parent_id=comment.id).delete()
-
-    db.session.delete(comment)
+    delete_comment_records(comment)
     db.session.commit()
 
     return '', 204

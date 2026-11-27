@@ -57,6 +57,36 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     if (onLogout) await onLogout()
     navigate('/login')
   }
+  // Account deletion (own profile only). The sheet asks for the username so
+  // the irreversible call can't happen on a stray tap.
+  const [deleteOpen, setDeleteOpen] = useState(false)
+  const [deleteConfirm, setDeleteConfirm] = useState('')
+  const [deleteError, setDeleteError] = useState(null)
+  const [deleting, setDeleting] = useState(false)
+
+  function openDeleteSheet() {
+    setDeleteConfirm('')
+    setDeleteError(null)
+    setDeleteOpen(true)
+  }
+
+  async function deleteAccount() {
+    setDeleting(true)
+    setDeleteError(null)
+    try {
+      const res = await api.deleteAccount(deleteConfirm.trim())
+      if (!res.ok) {
+        setDeleteError(res.data?.error || 'Could not delete your account. Try again.')
+        return
+      }
+      if (onLogout) await onLogout()
+      navigate('/login?notice=account_deleted', { replace: true })
+    } catch {
+      setDeleteError('Could not reach K2. Check your connection and try again.')
+    } finally {
+      setDeleting(false)
+    }
+  }
   const [profile, setProfile] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
@@ -405,6 +435,18 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               </Link>
             )}
 
+            {/* Account deletion */}
+            {isOwnProfile && (
+              <button
+                type="button"
+                onClick={openDeleteSheet}
+                className="w-full py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-500 dark:text-stone-400"
+              >
+                <span>Delete account</span>
+                <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
+              </button>
+            )}
+
             {/* Tabs */}
             <div role="tablist" aria-label="Profile sections" className="mt-6 flex border-b border-stone-200 dark:border-stone-800">
               {PROFILE_TABS.map(([key, label]) => (
@@ -594,6 +636,52 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               </button>
             </div>
           </div>
+        </div>
+      )}
+
+      {deleteOpen && (
+        <div className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center">
+          <div className="absolute inset-0 bg-black/40" onClick={() => !deleting && setDeleteOpen(false)} />
+          <form
+            onSubmit={(event) => {
+              event.preventDefault()
+              deleteAccount()
+            }}
+            className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 space-y-4 shadow-xl"
+          >
+            <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">Delete your account?</h2>
+            <p className="text-sm text-stone-600 dark:text-stone-400">
+              This permanently removes your profile, every climb and photo you’ve posted, your comments,
+              reactions, plans and followers. It cannot be undone.
+            </p>
+            <FormField
+              label={`Type ${currentUser.username} to confirm`}
+              autoComplete="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              value={deleteConfirm}
+              onChange={(event) => setDeleteConfirm(event.target.value)}
+              disabled={deleting}
+            />
+            {deleteError && <p className="text-sm text-red-600 dark:text-red-400">{deleteError}</p>}
+            <div className="flex gap-3 pt-1">
+              <button
+                type="button"
+                onClick={() => setDeleteOpen(false)}
+                disabled={deleting}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700 disabled:opacity-50 transition"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={deleting || deleteConfirm.trim().toLowerCase() !== currentUser.username}
+                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
+              >
+                {deleting ? 'Deleting…' : 'Delete account'}
+              </button>
+            </div>
+          </form>
         </div>
       )}
 

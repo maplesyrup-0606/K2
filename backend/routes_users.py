@@ -5,11 +5,12 @@ from datetime import datetime, timezone, timedelta
 from difflib import SequenceMatcher
 
 from flask import Blueprint, request
-from flask_login import current_user, login_required
+from flask_login import current_user, login_required, logout_user
 from PIL import Image, ImageOps
 from sqlalchemy import func
 
 import app
+from cascades import delete_user_records, remove_media_paths
 from extensions import db
 from models import User, Post, Follow, Notification, SocialLink
 from helpers import (
@@ -91,6 +92,31 @@ def update_me():
 
     db.session.commit()
     return user_payload(current_user)
+
+
+@users_bp.route('/api/users/me', methods=['DELETE'])
+@login_required
+def delete_me():
+    """Permanently deletes the signed-in account and everything it owns.
+    Both app stores require this to be possible from inside the app. The
+    body must echo the username so a stray request can't wipe an account;
+    the client asks the user to type it."""
+    data = request.get_json(silent=True)
+    confirm = data.get('confirm') if isinstance(data, dict) else None
+    if not isinstance(confirm, str) or confirm.strip().lower() != current_user.username:
+        return {'error': 'type your username to confirm'}, 400
+
+    if current_user.is_admin and User.query.filter_by(is_admin=True).count() == 1:
+        return {'error': 'you are the only admin — make someone else an admin first'}, 409
+
+    user = current_user._get_current_object()
+    media_paths = delete_user_records(user)
+    db.session.commit()
+    # The cookie session (and any remember token) still names the deleted id;
+    # drop it so the next request is anonymous rather than a 401 surprise.
+    logout_user()
+    remove_media_paths(app.MEDIA_DIR, media_paths)
+    return '', 204
 
 
 @users_bp.route('/api/users/me/avatar', methods=['POST'])

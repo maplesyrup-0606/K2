@@ -1,8 +1,11 @@
 import os
 import socket
+import sqlite3
 
 from dotenv import load_dotenv
 from flask import Flask
+from sqlalchemy import event
+from sqlalchemy.engine import Engine
 from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from flask_cors import CORS
@@ -91,6 +94,18 @@ app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024 # 10MB
 
 MEDIA_DIR = os.path.join(BASE_DIR, 'media')
 os.makedirs(MEDIA_DIR, exist_ok=True)
+
+
+@event.listens_for(Engine, 'connect')
+def enforce_sqlite_foreign_keys(dbapi_connection, _connection_record):
+    # SQLite ignores FOREIGN KEY clauses unless each connection opts in. The
+    # models declare no ON DELETE behaviour, so cascades.py spells every one
+    # out by hand; with this on, a dependent it misses fails the commit
+    # instead of silently leaving an orphan. migrations/env.py turns it back
+    # off for Alembic's batch table rebuilds, which drop referenced tables.
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        dbapi_connection.execute('PRAGMA foreign_keys=ON')
+
 
 db.init_app(app)
 migrate.init_app(app, db)

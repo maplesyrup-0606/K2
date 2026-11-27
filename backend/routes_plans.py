@@ -4,6 +4,7 @@ from flask import Blueprint, request
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 
+from cascades import delete_plan_records
 from extensions import db
 from models import Plan, PlanAttendee, PlanInvite, Gym, Follow, Notification
 from helpers import to_utc, plan_payload, prune_notifications, send_push
@@ -218,8 +219,6 @@ def delete_plan(plan_id):
     if plan.user_id != current_user.id:
         return {'error' : 'not your plan'}, 403
 
-    PlanAttendee.query.filter_by(plan_id=plan_id).delete()
-
-    db.session.delete(plan)
+    delete_plan_records(plan)
     db.session.commit()
     return '', 204

@@ -97,6 +97,13 @@ def run_migrations_online():
     connectable = get_engine()
 
     with connectable.connect() as connection:
+        # app.py enables foreign key enforcement on every SQLite connection.
+        # Alembic's batch mode ("move and copy") drops the old table, which
+        # SQLite refuses while other tables still reference it — so run the
+        # migrations with enforcement off, as the Alembic docs recommend.
+        # Must run before the transaction opens: the pragma is a no-op inside one.
+        if connection.dialect.name == 'sqlite':
+            connection.exec_driver_sql('PRAGMA foreign_keys=OFF')
         context.configure(
             connection=connection,
             target_metadata=get_metadata(),

@@ -1,4 +1,4 @@
-import { getAuthToken } from './lib/authToken'
+import { getAuthToken, clearAuthToken } from './lib/authToken'
 
 // Empty on the web, where nginx serves the API from the same origin (and the
 // Vite dev server proxies /api and /media). The native builds bundle the
@@ -45,7 +45,13 @@ export const api = {
   // configured server-side — set VITE_APPLE_ENABLED=true once ready.
   appleEnabled: import.meta.env.VITE_APPLE_ENABLED === 'true',
   getMe: () => request('/api/auth/me'),
-  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  // The server revokes the bearer token it was shown; forget our copy too so
+  // the next request from a native build is anonymous rather than a 401.
+  logout: async () => {
+    const res = await request('/api/auth/logout', { method: 'POST' })
+    clearAuthToken()
+    return res
+  },
   signup: (email, password, displayName) =>
     request('/api/auth/signup', {
       method: 'POST',
@@ -87,6 +93,15 @@ export const api = {
     const fd = new FormData()
     fd.append('photo', file)
     return request('/api/users/me/avatar', { method: 'POST', body: fd })
+  },
+  // Permanent. The server insists on the username being echoed back.
+  deleteAccount: async (confirm) => {
+    const res = await request('/api/users/me', {
+      method: 'DELETE',
+      body: JSON.stringify({ confirm }),
+    })
+    if (res.ok) clearAuthToken()
+    return res
   },
   sendFeedback: ({ category, message, page, photos }) => {
     const fd = new FormData()

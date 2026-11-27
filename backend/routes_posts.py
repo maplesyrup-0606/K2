@@ -8,8 +8,9 @@ from flask_login import current_user, login_required
 from PIL import Image, ImageOps
 
 import app
+from cascades import delete_post_records, remove_media_paths
 from extensions import db
-from models import Post, SessionCover, Gym, Reaction, Notification, Follow
+from models import Post, Gym, Reaction, Notification, Follow
 from helpers import (
     GRADE_RANGES,
     VALID_OUTCOMES,
@@ -164,15 +165,9 @@ def delete_post(post_id):
     if post.user_id != current_user.id:
         return {'error' : 'not your post'}, 403
 
-    photo_disk_path = os.path.join(app.MEDIA_DIR, post.photo_path)
-    try:
-        os.remove(photo_disk_path)
-    except OSError:
-        pass
-
-    SessionCover.query.filter_by(post_id=post.id).delete()
-    db.session.delete(post)
+    photo_path = delete_post_records(post)
     db.session.commit()
+    remove_media_paths(app.MEDIA_DIR, [photo_path])
 
     return '', 204
 
