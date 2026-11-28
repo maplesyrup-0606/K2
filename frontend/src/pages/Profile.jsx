@@ -670,7 +670,7 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
       {editOpen && (
         <div className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center">
           <div className="absolute inset-0 bg-black/40" onClick={() => setEditOpen(false)} />
-          <div className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 space-y-5 shadow-xl">
+          <div className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-5 shadow-xl max-h-[calc(100dvh-env(safe-area-inset-top))] overflow-y-auto overscroll-contain">
             <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">Edit profile</h2>
 
             {/* Avatar picker */}
@@ -772,7 +772,7 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               event.preventDefault()
               deleteAccount()
             }}
-            className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 space-y-4 shadow-xl"
+            className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-xl"
           >
             <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">Delete your account?</h2>
             <p className="text-sm text-stone-600 dark:text-stone-400">

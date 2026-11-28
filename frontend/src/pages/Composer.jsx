@@ -5,7 +5,8 @@ import PostFields from '../components/PostFields'
 import { HOLD_COLORS, OUTCOMES, ATTEMPTS, GRADE_RANGES } from '../lib/postFieldOptions'
 import { loadDraft, saveDraftDebounced, clearDraft } from '../lib/draftStorage'
 import { clampAspectRatio } from '../lib/imageAspect'
-import Modal from '../components/Modal'
+import PageShell from '../components/PageShell'
+import PageHeader from '../components/PageHeader'
 import Label from '../components/Label'
 import Button from '../components/Button'
 
@@ -85,24 +86,6 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
     window.addEventListener('resize', measure)
     return () => window.removeEventListener('resize', measure)
   }, [isEdit])
-
-  // Lock body scroll. `overflow: hidden` alone doesn't reliably block
-  // touch-driven scroll on iOS Safari — its touch event system can bypass it
-  // — so this pairs the position:fixed body-pin technique (the one iOS
-  // actually honors) with `overscroll-behavior: none` on html/body
-  // (index.css) as a second layer against rubber-band chaining.
-  useEffect(() => {
-    const scrollY = window.scrollY
-    document.body.style.position = 'fixed'
-    document.body.style.top = `-${scrollY}px`
-    document.body.style.width = '100%'
-    return () => {
-      document.body.style.position = ''
-      document.body.style.top = ''
-      document.body.style.width = ''
-      window.scrollTo(0, scrollY)
-    }
-  }, [])
 
   useEffect(() => {
     let cancelled = false
@@ -282,60 +265,53 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
     onClose()
   }
 
+  // A page, not a sheet: the header's back chevron is the close button, the
+  // form scrolls the window, and the bottom padding keeps the submit button
+  // above the home indicator (the tab bar hides itself on this route).
+  const title = isEdit ? 'Edit post' : cards.length > 1 ? 'New posts' : 'New post'
+
   return (
-    <Modal as="form" onSubmit={handleSubmit} dvh overscrollContain>
-        <div className="flex items-center justify-between mb-4">
-          {!isEdit && cards.length > 1 ? (
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
-                disabled={activeIndex === 0 || submitting}
-                aria-label="Previous climb"
-                className="text-lg text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 disabled:opacity-30"
-              >
-                ‹
-              </button>
-              <h2 className="text-xl font-semibold">
-                New Posts{' '}
-                <span className="text-sm font-normal text-stone-400 dark:text-stone-500">
-                  {activeIndex + 1}/{cards.length}
-                </span>
-              </h2>
-              <button
-                type="button"
-                onClick={() => setActiveIndex((i) => Math.min(cards.length - 1, i + 1))}
-                disabled={activeIndex === cards.length - 1 || submitting}
-                aria-label="Next climb"
-                className="text-lg text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 disabled:opacity-30"
-              >
-                ›
-              </button>
-            </div>
-          ) : (
-            <h2 className="text-xl font-semibold">{isEdit ? 'Edit post' : 'New post'}</h2>
-          )}
-          <div className="flex items-center gap-3">
-            {hasDraftContent && (
-              <button
-                type="button"
-                onClick={handleDiscard}
-                disabled={submitting}
-                className="text-xs text-stone-400 dark:text-stone-500 hover:text-red-500 underline"
-              >
-                Discard
-              </button>
-            )}
+    <PageShell
+      header={
+        <PageHeader
+          title={title}
+          right={hasDraftContent ? (
             <button
               type="button"
-              onClick={onClose}
-              className="text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100 text-xl leading-none"
-              aria-label="Close"
+              onClick={handleDiscard}
+              disabled={submitting}
+              className="text-xs text-stone-400 dark:text-stone-500 hover:text-red-500 underline whitespace-nowrap"
             >
-              ✕
+              Discard
+            </button>
+          ) : undefined}
+        />
+      }
+    >
+      <form onSubmit={handleSubmit} className="max-w-2xl mx-auto px-4 py-5 pb-[calc(2.5rem+env(safe-area-inset-bottom))]">
+        {!isEdit && cards.length > 1 && (
+          <div className="mb-4 flex items-center justify-center gap-4 text-sm text-stone-500 dark:text-stone-400">
+            <button
+              type="button"
+              onClick={() => setActiveIndex((i) => Math.max(0, i - 1))}
+              disabled={activeIndex === 0 || submitting}
+              aria-label="Previous climb"
+              className="h-9 w-9 rounded-full text-lg hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30"
+            >
+              ‹
+            </button>
+            <span className="tabular-nums">Climb {activeIndex + 1} of {cards.length}</span>
+            <button
+              type="button"
+              onClick={() => setActiveIndex((i) => Math.min(cards.length - 1, i + 1))}
+              disabled={activeIndex === cards.length - 1 || submitting}
+              aria-label="Next climb"
+              className="h-9 w-9 rounded-full text-lg hover:bg-stone-100 dark:hover:bg-stone-800 disabled:opacity-30"
+            >
+              ›
             </button>
           </div>
-        </div>
+        )}
 
         {isEdit ? (
           <>
@@ -585,6 +561,7 @@ export default function Composer({ post, onClose, onPosted, onUpdated }) {
             </Button>
           </>
         )}
-    </Modal>
+      </form>
+    </PageShell>
   )
 }

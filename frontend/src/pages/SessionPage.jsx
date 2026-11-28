@@ -5,7 +5,6 @@ import PostCard from '../components/PostCard'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import { formatSessionDate, gradeLabel, outcomeLabel } from '../lib/sessionFormat'
-import Composer from './Composer'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 import { useOnResume } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
@@ -26,7 +25,6 @@ export default function SessionPage({ currentUser }) {
   const [session, setSession] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
-  const [editing, setEditing] = useState(null)
   const [coverBusy, setCoverBusy] = useState(false)
 
   const reload = useAsyncEffect(async () => {
@@ -153,7 +151,7 @@ export default function SessionPage({ currentUser }) {
                       post={post}
                       currentUserId={currentUser?.id}
                       onDelete={handleDelete}
-                      onEdit={setEditing}
+                      onEdit={(target) => navigate(`/posts/${target.id}/edit`)}
                       onReactionChange={replacePost}
                       showActions
                     />
@@ -193,16 +191,6 @@ export default function SessionPage({ currentUser }) {
         )}
       </main>
 
-      {editing && (
-        <Composer
-          post={editing}
-          onClose={() => setEditing(null)}
-          onUpdated={(updated) => {
-            replacePost(updated)
-            reload()
-          }}
-        />
-      )}
     </PageShell>
   )
 }

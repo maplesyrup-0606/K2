@@ -44,6 +44,9 @@ function IconCalendar({ filled }) {
 
 export default function BottomNav({ currentUser }) {
   const { pathname } = useLocation()
+  // Composing is a focused flow: no tab bar under the form, and nothing to
+  // cover the submit button.
+  if (pathname === '/compose' || pathname.endsWith('/edit')) return null
 
   const isHome = pathname === '/'
   const isPlans = pathname.startsWith('/plans')

@@ -3,7 +3,6 @@ import { useParams, useNavigate, Navigate } from 'react-router-dom'
 import { api } from '../api'
 import PostCard from '../components/PostCard'
 import CommentThread from '../components/CommentThread'
-import Composer from './Composer'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 import { useOnResume } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
@@ -17,7 +16,6 @@ export default function PostPage({ currentUser }) {
   const [post, setPost] = useState(null)
   const [loading, setLoading] = useState(true)
   const [notFound, setNotFound] = useState(false)
-  const [editing, setEditing] = useState(null)
 
   const reload = useAsyncEffect(async () => {
     const cacheKey = `post:${id}`
@@ -49,7 +47,7 @@ export default function PostPage({ currentUser }) {
   }
 
   function handleEdit(p) {
-    setEditing(p)
+    navigate(`/posts/${p.id}/edit`)
   }
 
   function handleUpdated(updatedPost) {
@@ -91,13 +89,6 @@ export default function PostPage({ currentUser }) {
         ) : null}
       </main>
 
-      {editing && (
-        <Composer
-          post={editing}
-          onClose={() => setEditing(null)}
-          onUpdated={handleUpdated}
-        />
-      )}
     </PageShell>
   )
 }

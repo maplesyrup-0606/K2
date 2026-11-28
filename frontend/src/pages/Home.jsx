@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { api, mediaUrl } from '../api'
-import Composer from './Composer'
+import { POSTED_FLAG } from './ComposePage'
 import { SessionFeedCard } from '../components/SessionCards'
 import FabButton from '../components/FabButton'
 import NotificationsBell from '../components/NotificationsBell'
@@ -17,9 +17,8 @@ import FeedbackPrompt from '../components/FeedbackPrompt'
 import { shouldPromptAfterPost } from '../lib/feedbackPrompt'
 
 export default function Home({ user, onLogout }) {
-  const [composerOpen, setComposerOpen] = useState(false)
+  const navigate = useNavigate()
   const [feedbackPromptOpen, setFeedbackPromptOpen] = useState(false)
-  const postedThisComposeRef = useRef(false)
   const [feed, setFeed] = useState('all')
   const [sessions, setSessions] = useState([])
   const [loading, setLoading] = useState(true)
@@ -79,20 +78,15 @@ export default function Home({ user, onLogout }) {
 
   // A new climb can change its session's totals, hardest send and cover, so
   // re-fetch rather than splice it in.
-  function handlePosted() {
-    postedThisComposeRef.current = true
-    loadFeed()
-  }
-
-  // The Composer can post several cards per open; count the whole batch once,
-  // when it closes, and only then offer the feedback banner.
-  function handleComposerClose() {
-    setComposerOpen(false)
-    if (postedThisComposeRef.current) {
-      postedThisComposeRef.current = false
+  // The composer is its own page now; when the feed comes back to the top it
+  // refreshes, and if the composer posted anything meanwhile (POSTED_FLAG) it
+  // is time to offer the feedback banner.
+  useOnResume(() => {
+    if (readCache(POSTED_FLAG)) {
+      writeCache(POSTED_FLAG, false)
       setFeedbackPromptOpen(shouldPromptAfterPost())
     }
-  }
+  })
 
   const dismissFeedbackPrompt = useCallback(() => setFeedbackPromptOpen(false), [])
 
@@ -233,16 +227,9 @@ export default function Home({ user, onLogout }) {
         )}
       </main>
 
-      <FabButton onClick={() => setComposerOpen(true)} ariaLabel="New post" />
+      <FabButton onClick={() => navigate('/compose')} ariaLabel="New post" />
 
-      {feedbackPromptOpen && !composerOpen && <FeedbackPrompt onDismiss={dismissFeedbackPrompt} />}
-
-      {composerOpen && (
-        <Composer
-          onClose={handleComposerClose}
-          onPosted={handlePosted}
-        />
-      )}
+      {feedbackPromptOpen && <FeedbackPrompt onDismiss={dismissFeedbackPrompt} />}
     </PageShell>
   )
 }

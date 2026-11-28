@@ -294,7 +294,7 @@ export default function GymPickerSheet({ gyms, gymId, onSelect, open, onClose, o
       <div className="absolute inset-0 bg-black/50" onClick={closeIfIdle} />
 
       <div
-        className={`relative bg-white dark:bg-stone-900 rounded-t-2xl flex flex-col shadow-xl max-h-[70vh] transition-transform duration-200 ease-out ${
+        className={`relative bg-white dark:bg-stone-900 rounded-t-2xl flex flex-col shadow-xl max-h-[70vh] pb-[env(safe-area-inset-bottom)] transition-transform duration-200 ease-out ${
           open ? 'translate-y-0' : 'translate-y-full'
         }`}
       >

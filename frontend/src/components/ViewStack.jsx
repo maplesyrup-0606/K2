@@ -296,7 +296,10 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   const className = isLeaving
     ? 'view-top fixed inset-0 z-20 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
     : isTop
-      ? 'view-top relative z-10 min-h-dvh bg-stone-50 dark:bg-stone-950'
+      // No z-index here on purpose: a z-index would make the page a stacking
+      // context and trap its own fixed sheets (z-50) beneath the tab bar
+      // (z-40). Later in DOM order than the under layer, so it paints above.
+      ? 'view-top relative min-h-dvh bg-stone-50 dark:bg-stone-950'
       : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
 
   return (

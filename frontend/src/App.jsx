@@ -13,6 +13,7 @@ import Home from './pages/Home'
 import Profile from './pages/Profile'
 import SessionPage from './pages/SessionPage'
 import PostPage from './pages/PostPage'
+import ComposePage from './pages/ComposePage'
 import Plans from './pages/Plans'
 import People from './pages/People'
 import Notifications from './pages/Notifications'
@@ -160,6 +161,30 @@ export default function App() {
               <Navigate to="/onboarding" replace />
             ) : (
               <SessionPage currentUser={me} />
+            )
+          }
+        />
+        <Route
+          path="/compose"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <ComposePage />
+            )
+          }
+        />
+        <Route
+          path="/posts/:id/edit"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <ComposePage />
             )
           }
         />
