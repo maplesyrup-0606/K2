@@ -152,10 +152,16 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   }, [])
   useEffect(() => {
     if (isTop && !wasTop.current) {
+      // Regaining the top after a pop: bring the page home from its parallax
+      // offset. This has to be explicit — the `animate` prop's x target was
+      // already 0 from the original push, and motion doesn't restart an
+      // animation for a target that hasn't changed, even though the value
+      // was moved underneath it by the follow subscription.
+      if (x.get() !== 0) animate(x, 0, POP)
       resumeListeners.current.forEach((listener) => listener())
     }
     wasTop.current = isTop
-  }, [isTop])
+  }, [isTop, x])
 
   // Registry of motion values, filled in layout effects so it is complete
   // before any sibling's passive effect subscribes.
