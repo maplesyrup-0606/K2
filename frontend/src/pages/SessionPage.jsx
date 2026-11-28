@@ -6,7 +6,7 @@ import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import { formatSessionDate, gradeLabel, outcomeLabel } from '../lib/sessionFormat'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
-import { useOnResume } from '../lib/viewLifecycle'
+import { useOnResume, useViewSettled } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
 import { SessionPageSkeleton } from '../components/Skeleton'
 
@@ -23,7 +23,9 @@ export default function SessionPage({ currentUser }) {
   const { username, date } = useParams()
   const navigate = useNavigate()
   const [session, setSession] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loadingData, setLoading] = useState(true)
+  const settled = useViewSettled()
+  const loading = loadingData || !settled
   const [notFound, setNotFound] = useState(false)
   const [coverBusy, setCoverBusy] = useState(false)
 

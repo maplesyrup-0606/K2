@@ -6,7 +6,7 @@ import { SessionTile } from '../components/SessionCards'
 import PhotoWall from '../components/PhotoWall'
 import FormField from '../components/FormField'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
-import { useOnResume } from '../lib/viewLifecycle'
+import { useOnResume, useViewSettled } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
 import { ProfileSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
@@ -93,7 +93,9 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
     }
   }
   const [profile, setProfile] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loadingData, setLoading] = useState(true)
+  const settled = useViewSettled()
+  const loading = loadingData || !settled
   const [notFound, setNotFound] = useState(false)
   // The tab lives in the URL so coming back from a session lands on the same tab.
   const [searchParams, setSearchParams] = useSearchParams()

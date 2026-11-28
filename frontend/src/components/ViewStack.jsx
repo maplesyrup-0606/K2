@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { AnimatePresence, animate, motion, useIsPresent, useMotionValue } from 'motion/react'
 import { useLocation, useNavigate, useNavigationType } from 'react-router-dom'
 import { BackContext } from '../lib/backContext'
-import { ResumeContext } from '../lib/viewLifecycle'
+import { ResumeContext, ViewStateContext } from '../lib/viewLifecycle'
 import { isRootPath } from '../lib/navigation'
 import { haptic } from '../lib/haptics'
 
@@ -15,9 +15,10 @@ import { haptic } from '../lib/haptics'
 //
 // Every entry renders at a stable position keyed by its history key, so a
 // page keeps its component state (fetched data, scroll, form input) as it
-// changes role between top, underneath and hidden. Only the top page is in
-// normal document flow and scrolls the window; sticky headers,
-// pull-to-refresh and the fixed sheets inside pages work unchanged.
+// changes role between top, underneath and hidden. A page that is moving
+// (entering, returning, leaving) is a viewport-sized clipped box, so the
+// browser only ever rasterises one screen's worth of pixels per layer; it
+// joins normal document flow and scrolls the window once it has settled.
 
 const EDGE_PX = 28            // swipe must start this close to the left edge
 const DECIDE_PX = 8           // movement before deciding horizontal vs vertical
@@ -40,7 +41,7 @@ function viewportWidth() {
 // (the frosted header and tab bar). Counted, since a push and the previous
 // page's parallax overlap.
 let movingCount = 0
-function setMoving(active) {
+function setGlobalMoving(active) {
   movingCount = Math.max(0, movingCount + (active ? 1 : -1))
   document.documentElement.classList.toggle('k2-moving', movingCount > 0)
 }
@@ -96,9 +97,10 @@ export default function ViewStack({ username, renderRoutes }) {
     if (previousTopKey.current === top.key) return
     const covered = previousTopKey.current
     previousTopKey.current = top.key
-    if (popping) {
-      window.scrollTo(0, scrollByKey.current.get(top.key) ?? 0)
-    } else {
+    if (!popping) {
+      // Pushing: remember where the covered page was; the new page starts
+      // at the top. (A returning page restores its own offset once it has
+      // settled back into document flow — see Layer.)
       scrollByKey.current.set(covered, window.scrollY)
       window.scrollTo(0, 0)
     }
@@ -141,13 +143,15 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
   const slide = !entry.root
   // False while AnimatePresence is playing this page's exit. A leaving page
   // must not stay in document flow: the page returning to the top is in
-  // flow too, and the two would stack vertically — the leaving page would
-  // drop below the fold mid-slide. So it becomes a fixed overlay, pinned at
-  // the scroll offset it was showing.
+  // flow too, and the two would stack vertically.
   const isPresent = useIsPresent()
   const isTop = role === 'top' && isPresent
   const isUnder = role === 'under'
   const isLeaving = !isPresent
+  // True from mount (a pushed page sliding in) or from regaining the top (a
+  // page sliding back) until that motion completes. While moving, the page
+  // is a clipped viewport-sized box rather than the whole document.
+  const [moving, setMoving] = useState(slide)
   const lastScroll = useRef(0)
 
   useEffect(() => {
@@ -160,27 +164,6 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
     return () => window.removeEventListener('scroll', remember)
   }, [isTop])
 
-  // "Resumed" listeners (lib/viewLifecycle): pages refresh quietly when they
-  // come back to the top after being covered.
-  const resumeListeners = useRef(new Set())
-  const wasTop = useRef(isTop)
-  const subscribeResume = useCallback((listener) => {
-    resumeListeners.current.add(listener)
-    return () => resumeListeners.current.delete(listener)
-  }, [])
-  useEffect(() => {
-    if (isTop && !wasTop.current) {
-      // Regaining the top after a pop: bring the page home from its parallax
-      // offset. This has to be explicit — the `animate` prop's x target was
-      // already 0 from the original push, and motion doesn't restart an
-      // animation for a target that hasn't changed, even though the value
-      // was moved underneath it by the follow subscription.
-      if (x.get() !== 0) animate(x, 0, POP)
-      resumeListeners.current.forEach((listener) => listener())
-    }
-    wasTop.current = isTop
-  }, [isTop, x])
-
   // Registry of motion values, filled in layout effects so it is complete
   // before any sibling's passive effect subscribes.
   useLayoutEffect(() => {
@@ -191,8 +174,7 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
     }
   }, [entry.key, x, motionByKey])
 
-  // While underneath: follow the top page's offset (parallax + dim), and
-  // sit at the scroll offset the page had when it was covered.
+  // While underneath: follow the top page's offset (parallax + dim).
   useEffect(() => {
     if (!isUnder) return
     const topX = motionByKey.current.get(topKey)
@@ -206,19 +188,64 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
     return topX.on('change', follow)
   }, [isUnder, topKey, width, x, dim, motionByKey])
 
+  // A clipped box shows the page at the scroll offset it had: underneath,
+  // while leaving, and while sliding back to the top. In flow, no offset.
+  const offsetWhileClipped = isUnder || (isTop && moving)
   useLayoutEffect(() => {
     const inner = innerRef.current
     if (!inner) return
-    if (isUnder) inner.style.transform = `translateY(-${scrollByKey.current.get(entry.key) ?? 0}px)`
-    else if (isLeaving) inner.style.transform = `translateY(-${lastScroll.current}px)`
+    if (isLeaving) inner.style.transform = `translateY(-${lastScroll.current}px)`
+    else if (offsetWhileClipped) inner.style.transform = `translateY(-${scrollByKey.current.get(entry.key) ?? 0}px)`
     else inner.style.transform = ''
-  }, [isUnder, isLeaving, entry.key, scrollByKey])
+  }, [isLeaving, offsetWhileClipped, entry.key, scrollByKey])
+
+  // Regaining the top after a pop: slide home from the parallax offset.
+  // Decided during render (the sanctioned "adjust state from props"
+  // pattern) so the clipped-box layout applies in the same commit; the
+  // effect below only runs the animation. Explicit animation, because the
+  // `animate` prop's x target was already 0 from the original push and
+  // motion won't restart for an unchanged target.
+  const [prevIsTop, setPrevIsTop] = useState(isTop)
+  const [returning, setReturning] = useState(false)
+  if (prevIsTop !== isTop) {
+    setPrevIsTop(isTop)
+    if (isTop && x.get() !== 0) {
+      setMoving(true)
+      setReturning(true)
+    }
+  }
+  useEffect(() => {
+    if (!returning) return
+    setGlobalMoving(true)
+    const controls = animate(x, 0, POP)
+    controls.then(() => {
+      setGlobalMoving(false)
+      setReturning(false)
+      setMoving(false)
+      // Back in document flow: restore the offset the page had when covered.
+      window.scrollTo(0, scrollByKey.current.get(entry.key) ?? 0)
+    })
+    return () => controls.stop()
+  }, [returning, x, entry.key, scrollByKey])
+
+  // "Resumed" listeners (lib/viewLifecycle): pages refresh quietly when they
+  // come back to the top after being covered.
+  const resumeListeners = useRef(new Set())
+  const wasTop = useRef(isTop)
+  const subscribeResume = useCallback((listener) => {
+    resumeListeners.current.add(listener)
+    return () => resumeListeners.current.delete(listener)
+  }, [])
+  useEffect(() => {
+    if (isTop && !wasTop.current) resumeListeners.current.forEach((listener) => listener())
+    wasTop.current = isTop
+  }, [isTop])
 
   // Edge swipe-back on the top page, driving its own motion value so a
   // release mid-drag simply continues the motion.
   useEffect(() => {
     const element = ref.current
-    if (!element || !isTop || !canSwipeBack || !slide) return
+    if (!element || !isTop || !canSwipeBack || !slide || moving) return
     let startX = 0
     let startY = 0
     let startedAt = 0
@@ -251,7 +278,7 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
         }
         horizontal = true
         element.dataset.dragging = 'true'
-        setMoving(true)
+        setGlobalMoving(true)
       }
       x.set(Math.max(0, dx))
       if (event.cancelable) event.preventDefault()
@@ -270,13 +297,13 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       if (commit) {
         animate(x, width, { duration: 0.22, ease: IOS_EASE }).then(() => {
           settling = false
-          setMoving(false)
+          setGlobalMoving(false)
           onSwipeBack()
         })
       } else {
         animate(x, 0, { type: 'spring', stiffness: 420, damping: 38 }).then(() => {
           settling = false
-          setMoving(false)
+          setGlobalMoving(false)
         })
       }
     }
@@ -291,16 +318,18 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       element.removeEventListener('touchend', onTouchEnd)
       element.removeEventListener('touchcancel', onTouchEnd)
     }
-  }, [isTop, canSwipeBack, slide, width, x, onSwipeBack])
+  }, [isTop, canSwipeBack, slide, moving, width, x, onSwipeBack])
 
+  // No z-index on the settled top page on purpose: a z-index would make it
+  // a stacking context and trap its own fixed sheets (z-50) beneath the tab
+  // bar (z-40). It paints above the under layer by DOM order.
   const className = isLeaving
     ? 'view-top fixed inset-0 z-20 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
-    : isTop
-      // No z-index here on purpose: a z-index would make the page a stacking
-      // context and trap its own fixed sheets (z-50) beneath the tab bar
-      // (z-40). Later in DOM order than the under layer, so it paints above.
-      ? 'view-top relative min-h-dvh bg-stone-50 dark:bg-stone-950'
-      : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
+    : isTop && moving
+      ? 'view-top fixed inset-0 z-10 overflow-hidden bg-stone-50 dark:bg-stone-950'
+      : isTop
+        ? 'view-top relative min-h-dvh bg-stone-50 dark:bg-stone-950'
+        : 'fixed inset-0 z-0 overflow-hidden pointer-events-none bg-stone-50 dark:bg-stone-950'
 
   return (
     <motion.div
@@ -316,16 +345,21 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       // the top page via the subscription above (so no x here, or motion
       // would fight it). Opacity must stay explicit in every role: dropping
       // the animate prop would send a root page back to its initial 0.
-      // Becoming top again (a pop) animates from the parallaxed x back to 0.
       animate={isTop && slide ? { x: 0, opacity: 1 } : { opacity: 1 }}
       exit={slide ? { x: width, transition: POP } : { opacity: 0, transition: FADE }}
-      transition={slide ? (isTop ? POP : PUSH) : FADE}
-      onAnimationStart={() => setMoving(true)}
-      onAnimationComplete={() => setMoving(false)}
+      transition={slide ? PUSH : FADE}
+      onAnimationStart={() => setGlobalMoving(true)}
+      onAnimationComplete={() => {
+        setGlobalMoving(false)
+        // The push entrance is done: join document flow (window is at 0).
+        if (isTop && moving && !returning && x.get() === 0) setMoving(false)
+      }}
     >
-      <ResumeContext.Provider value={subscribeResume}>
-        <div ref={innerRef}>{children}</div>
-      </ResumeContext.Provider>
+      <ViewStateContext.Provider value={!moving}>
+        <ResumeContext.Provider value={subscribeResume}>
+          <div ref={innerRef}>{children}</div>
+        </ResumeContext.Provider>
+      </ViewStateContext.Provider>
       {isUnder && <motion.div style={{ opacity: dim }} className="absolute inset-0 bg-black" />}
     </motion.div>
   )

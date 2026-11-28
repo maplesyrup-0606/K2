@@ -8,7 +8,7 @@ import NotificationsBell from '../components/NotificationsBell'
 import ThemeToggle from '../components/ThemeToggle'
 import { usePullToRefresh } from '../components/PullToRefresh'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
-import { useOnResume } from '../lib/viewLifecycle'
+import { useOnResume, useViewSettled } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
 import { FeedSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
@@ -21,7 +21,11 @@ export default function Home({ user, onLogout }) {
   const [feedbackPromptOpen, setFeedbackPromptOpen] = useState(false)
   const [feed, setFeed] = useState('all')
   const [sessions, setSessions] = useState([])
-  const [loading, setLoading] = useState(true)
+  const [loadingData, setLoading] = useState(true)
+  // Hold the skeleton until the page has finished sliding in: committing a
+  // feed full of images mid-animation is what makes the slide stutter.
+  const settled = useViewSettled()
+  const loading = loadingData || !settled
   const [error, setError] = useState(null)
   const [nextOffset, setNextOffset] = useState(null)
   const [loadingMore, setLoadingMore] = useState(false)

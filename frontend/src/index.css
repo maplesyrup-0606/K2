@@ -90,6 +90,14 @@ label {
   }
 }
 
+/* Pages reserve pb-24 for the tab bar; on a phone with a home indicator the
+   tab bar is taller by the safe-area inset, so the reservation grows too. */
+@media (max-width: 639px) {
+  .pb-24 {
+    padding-bottom: calc(6rem + env(safe-area-inset-bottom));
+  }
+}
+
 /* ─── View stack (components/ViewStack.jsx) ──────────────────────────────
    The top page carries a soft left edge while it is moving or being
    dragged, so the page beneath reads as "behind" it. Idle pages have no

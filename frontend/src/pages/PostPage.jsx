@@ -4,7 +4,7 @@ import { api } from '../api'
 import PostCard from '../components/PostCard'
 import CommentThread from '../components/CommentThread'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
-import { useOnResume } from '../lib/viewLifecycle'
+import { useOnResume, useViewSettled } from '../lib/viewLifecycle'
 import { readCache, writeCache } from '../lib/resourceCache'
 import { PostCardSkeleton } from '../components/Skeleton'
 import PageShell from '../components/PageShell'
@@ -14,7 +14,9 @@ export default function PostPage({ currentUser }) {
   const { id } = useParams()
   const navigate = useNavigate()
   const [post, setPost] = useState(null)
-  const [loading, setLoading] = useState(true)
+  const [loadingData, setLoading] = useState(true)
+  const settled = useViewSettled()
+  const loading = loadingData || !settled
   const [notFound, setNotFound] = useState(false)
 
   const reload = useAsyncEffect(async () => {

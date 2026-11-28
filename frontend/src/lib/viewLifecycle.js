@@ -7,6 +7,15 @@ import { createContext, useContext, useEffect, useRef } from 'react'
 // components/ViewStack; a no-op outside it.
 export const ResumeContext = createContext(null)
 
+// True once the page has finished sliding in (or back) and sits in normal
+// document flow; false while it is moving. Pages keep their skeleton up
+// until then so a heavy render never lands in the middle of the animation.
+export const ViewStateContext = createContext(true)
+
+export function useViewSettled() {
+  return useContext(ViewStateContext)
+}
+
 export function useOnResume(fn) {
   const subscribe = useContext(ResumeContext)
   const latest = useRef(fn)
