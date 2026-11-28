@@ -35,6 +35,16 @@ function viewportWidth() {
   return typeof window === 'undefined' ? 390 : window.innerWidth
 }
 
+// While any page is sliding or being dragged, <html> carries .k2-moving so
+// index.css can suspend effects that are expensive to repaint every frame
+// (the frosted header and tab bar). Counted, since a push and the previous
+// page's parallax overlap.
+let movingCount = 0
+function setMoving(active) {
+  movingCount = Math.max(0, movingCount + (active ? 1 : -1))
+  document.documentElement.classList.toggle('k2-moving', movingCount > 0)
+}
+
 // The next stack given the router's latest location. Roots (tabs) never
 // stack: landing on one resets to a single entry.
 function nextStack(entries, location, navigationType, username) {
@@ -43,7 +53,15 @@ function nextStack(entries, location, navigationType, username) {
     const index = entries.findIndex((candidate) => candidate.key === location.key)
     return index >= 0 ? entries.slice(0, index + 1) : [entry]
   }
-  if (navigationType === 'REPLACE') return [...entries.slice(0, -1), entry]
+  if (navigationType === 'REPLACE') {
+    const current = entries[entries.length - 1]
+    // Same page, new query/hash (profile tabs, filters): keep the page
+    // mounted and just hand it the new location — no remount, no flash.
+    if (current.location.pathname === location.pathname) {
+      return [...entries.slice(0, -1), { ...current, location }]
+    }
+    return [...entries.slice(0, -1), entry]
+  }
   if (entry.root) return [entry]
   return [...entries, entry].slice(-MAX_DEPTH)
 }
@@ -233,6 +251,7 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
         }
         horizontal = true
         element.dataset.dragging = 'true'
+        setMoving(true)
       }
       x.set(Math.max(0, dx))
       if (event.cancelable) event.preventDefault()
@@ -251,11 +270,13 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       if (commit) {
         animate(x, width, { duration: 0.22, ease: IOS_EASE }).then(() => {
           settling = false
+          setMoving(false)
           onSwipeBack()
         })
       } else {
         animate(x, 0, { type: 'spring', stiffness: 420, damping: 38 }).then(() => {
           settling = false
+          setMoving(false)
         })
       }
     }
@@ -296,6 +317,8 @@ function Layer({ entry, role, topKey, width, canSwipeBack, motionByKey, scrollBy
       animate={isTop && slide ? { x: 0, opacity: 1 } : { opacity: 1 }}
       exit={slide ? { x: width, transition: POP } : { opacity: 0, transition: FADE }}
       transition={slide ? (isTop ? POP : PUSH) : FADE}
+      onAnimationStart={() => setMoving(true)}
+      onAnimationComplete={() => setMoving(false)}
     >
       <ResumeContext.Provider value={subscribeResume}>
         <div ref={innerRef}>{children}</div>

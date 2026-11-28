@@ -105,3 +105,16 @@ label {
 .view-top[data-dragging] * {
   pointer-events: none;
 }
+
+/* While a page is moving, the frosted header and tab bar would have to
+   re-blur the content sliding beneath them every frame — the single most
+   expensive thing a mobile web view can do mid-animation. Fall back to a
+   solid surface for the duration; it is restored the moment things settle. */
+html.k2-moving .backdrop-blur-md {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  background-color: var(--color-white);
+}
+html.k2-moving.dark .backdrop-blur-md {
+  background-color: var(--color-stone-900);
+}
