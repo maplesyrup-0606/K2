@@ -1,5 +1,5 @@
 import { useEffect, useState, useRef } from 'react'
-import { Link, useParams, Navigate, useNavigate, useSearchParams, useLocation } from 'react-router-dom'
+import { Link, useParams, Navigate, useNavigate, useSearchParams } from 'react-router-dom'
 import { api, mediaUrl } from '../api'
 import StatsPanel from '../components/StatsPanel'
 import { SessionTile } from '../components/SessionCards'
@@ -13,15 +13,6 @@ import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 import FollowListModal from '../components/FollowListModal'
 import ReportSheet from '../components/ReportSheet'
-import { SUPPORT_EMAIL } from '../lib/legal'
-import {
-  isPushSupported,
-  isStandalone,
-  isIOS,
-  getPushSubscriptionState,
-  subscribeToPush,
-  unsubscribeFromPush,
-} from '../lib/push'
 
 const BIO_MAX_LEN = 160
 const POSTS_PAGE_SIZE = 30
@@ -41,10 +32,9 @@ function InstagramIcon({ className = '' }) {
   )
 }
 
-export default function Profile({ currentUser, onCurrentUserChange, onLogout }) {
+export default function Profile({ currentUser, onCurrentUserChange }) {
   const { username } = useParams()
   const navigate = useNavigate()
-  const location = useLocation()
   // Edit profile state
   const [editOpen, setEditOpen] = useState(false)
   const [editDisplayName, setEditDisplayName] = useState('')
@@ -57,41 +47,6 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
   const [avatarFile, setAvatarFile] = useState(null)
   const avatarInputRef = useRef(null)
 
-  async function logout() {
-    await api.logout()
-    if (onLogout) await onLogout()
-    navigate('/login')
-  }
-  // Account deletion (own profile only). The sheet asks for the username so
-  // the irreversible call can't happen on a stray tap.
-  const [deleteOpen, setDeleteOpen] = useState(false)
-  const [deleteConfirm, setDeleteConfirm] = useState('')
-  const [deleteError, setDeleteError] = useState(null)
-  const [deleting, setDeleting] = useState(false)
-
-  function openDeleteSheet() {
-    setDeleteConfirm('')
-    setDeleteError(null)
-    setDeleteOpen(true)
-  }
-
-  async function deleteAccount() {
-    setDeleting(true)
-    setDeleteError(null)
-    try {
-      const res = await api.deleteAccount(deleteConfirm.trim())
-      if (!res.ok) {
-        setDeleteError(res.data?.error || 'Could not delete your account. Try again.')
-        return
-      }
-      if (onLogout) await onLogout()
-      navigate('/login?notice=account_deleted', { replace: true })
-    } catch {
-      setDeleteError('Could not reach K2. Check your connection and try again.')
-    } finally {
-      setDeleting(false)
-    }
-  }
   const [profile, setProfile] = useState(null)
   const [loadingData, setLoading] = useState(true)
   const settled = useViewSettled()
@@ -110,30 +65,6 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
   const [allPosts, setAllPosts] = useState(null)
   const [postsNextOffset, setPostsNextOffset] = useState(null)
   const [loadingMorePosts, setLoadingMorePosts] = useState(false)
-  const [pushEnabled, setPushEnabled] = useState(false)
-  const [pushBusy, setPushBusy] = useState(false)
-
-  // Push subscription state belongs to this browser/device, not to whichever
-  // profile is being viewed — only load/offer it on the signed-in user's own
-  // profile page.
-  useEffect(() => {
-    if (!currentUser || !profile || currentUser.id !== profile.id) return
-    if (!isPushSupported()) return
-    let cancelled = false
-    getPushSubscriptionState().then((enabled) => {
-      if (!cancelled) setPushEnabled(enabled)
-    })
-    return () => { cancelled = true }
-  }, [currentUser, profile])
-
-  async function handlePushToggle() {
-    if (pushBusy) return
-    setPushBusy(true)
-    const success = pushEnabled ? await unsubscribeFromPush() : await subscribeToPush()
-    if (success) setPushEnabled(!pushEnabled)
-    setPushBusy(false)
-  }
-
   const loadProfile = useAsyncEffect(async () => {
     const cacheKey = `profile:${username}`
     const cached = readCache(cacheKey)
@@ -323,7 +254,17 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
   return (
     <PageShell
       header={
-        <PageHeader title={isOwnUrl ? 'My profile' : `@${username}`} />
+        <PageHeader
+          title={isOwnUrl ? 'My profile' : `@${username}`}
+          right={isOwnUrl ? (
+            <Link to="/settings" aria-label="Settings" className="inline-flex items-center justify-center w-9 h-9 text-stone-500 dark:text-stone-400 hover:text-stone-900 dark:hover:text-stone-100">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="3" />
+                <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z" />
+              </svg>
+            </Link>
+          ) : undefined}
+        />
       }
     >
       <main className="max-w-2xl mx-auto px-4 py-6 pb-24 sm:pb-6">
@@ -473,98 +414,6 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
                 </div>
               )}
             </div>
-
-            {/* Own profile actions */}
-            {isOwnProfile && (
-              <div className="mt-3 flex gap-2 sm:hidden">
-                {currentUser.is_admin && (
-                  <Link
-                    to="/admin/invites"
-                    className="flex-1 text-center text-sm py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 font-medium"
-                  >
-                    Admin
-                  </Link>
-                )}
-                <button
-                  onClick={logout}
-                  className="flex-1 text-sm py-2 rounded-xl bg-stone-100 dark:bg-stone-800 text-stone-500 dark:text-stone-400 font-medium"
-                >
-                  Log out
-                </button>
-              </div>
-            )}
-
-            {/* Notifications */}
-            {isOwnProfile && (isPushSupported() || (isIOS() && !isStandalone())) && (
-              <div className="mt-3 flex items-center justify-between gap-3 px-1">
-                {isIOS() && !isStandalone() ? (
-                  <p className="text-xs text-stone-400 dark:text-stone-500">
-                    Install K2 to your home screen to enable notifications.{' '}
-                    <Link to="/install" className="text-violet-600 dark:text-violet-400 hover:underline">
-                      How to install
-                    </Link>
-                  </p>
-                ) : (
-                  <>
-                    <span className="text-sm text-stone-700 dark:text-stone-300">Push notifications</span>
-                    <button
-                      type="button"
-                      role="switch"
-                      aria-checked={pushEnabled}
-                      aria-label="Push notifications"
-                      onClick={handlePushToggle}
-                      disabled={pushBusy}
-                      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors disabled:opacity-50 ${
-                        pushEnabled ? 'bg-violet-600' : 'bg-stone-300 dark:bg-stone-700'
-                      }`}
-                    >
-                      <span
-                        className={`inline-block h-5 w-5 transform rounded-full bg-white transition-transform ${
-                          pushEnabled ? 'translate-x-5' : 'translate-x-0.5'
-                        }`}
-                      />
-                    </button>
-                  </>
-                )}
-              </div>
-            )}
-
-            {/* Feedback */}
-            {isOwnProfile && (
-              <Link
-                to="/feedback"
-                state={{ from: location.pathname }}
-                className="mt-1 py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-700 dark:text-stone-300"
-              >
-                <span>Send feedback</span>
-                <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
-              </Link>
-            )}
-
-            {/* Support, legal, account deletion */}
-            {isOwnProfile && (
-              <>
-                <a
-                  href={`mailto:${SUPPORT_EMAIL}`}
-                  className="py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-700 dark:text-stone-300"
-                >
-                  <span>Contact support</span>
-                  <span className="text-xs text-stone-400 dark:text-stone-500">{SUPPORT_EMAIL}</span>
-                </a>
-                <div className="py-3 flex items-center gap-4 px-1 text-sm text-stone-500 dark:text-stone-400">
-                  <Link to="/terms" className="hover:underline">Terms of Service</Link>
-                  <Link to="/privacy" className="hover:underline">Privacy Policy</Link>
-                </div>
-                <button
-                  type="button"
-                  onClick={openDeleteSheet}
-                  className="w-full py-3 flex items-center justify-between gap-3 px-1 text-sm text-stone-500 dark:text-stone-400"
-                >
-                  <span>Delete account</span>
-                  <span aria-hidden="true" className="text-stone-400 dark:text-stone-500">›</span>
-                </button>
-              </>
-            )}
 
             {profile.is_blocked ? (
               <div className="mt-6 text-center text-sm text-stone-500 dark:text-stone-400 py-12">
@@ -763,52 +612,6 @@ export default function Profile({ currentUser, onCurrentUserChange, onLogout }) 
               </button>
             </div>
           </div>
-        </div>
-      )}
-
-      {deleteOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col justify-end sm:justify-center sm:items-center">
-          <div className="absolute inset-0 bg-black/40" onClick={() => !deleting && setDeleteOpen(false)} />
-          <form
-            onSubmit={(event) => {
-              event.preventDefault()
-              deleteAccount()
-            }}
-            className="relative bg-white dark:bg-stone-900 rounded-t-2xl sm:rounded-2xl w-full sm:max-w-md p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 space-y-4 shadow-xl"
-          >
-            <h2 className="text-base font-semibold text-stone-900 dark:text-stone-100">Delete your account?</h2>
-            <p className="text-sm text-stone-600 dark:text-stone-400">
-              This permanently removes your profile, every climb and photo you’ve posted, your comments,
-              reactions, plans and followers. It cannot be undone.
-            </p>
-            <FormField
-              label={`Type ${currentUser.username} to confirm`}
-              autoComplete="off"
-              autoCapitalize="none"
-              spellCheck={false}
-              value={deleteConfirm}
-              onChange={(event) => setDeleteConfirm(event.target.value)}
-              disabled={deleting}
-            />
-            {deleteError && <p className="text-sm text-red-600 dark:text-red-400">{deleteError}</p>}
-            <div className="flex gap-3 pt-1">
-              <button
-                type="button"
-                onClick={() => setDeleteOpen(false)}
-                disabled={deleting}
-                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300 hover:bg-stone-200 dark:hover:bg-stone-700 disabled:opacity-50 transition"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={deleting || deleteConfirm.trim().toLowerCase() !== currentUser.username}
-                className="flex-1 py-2.5 rounded-xl text-sm font-medium bg-red-600 text-white hover:bg-red-700 disabled:opacity-50 transition"
-              >
-                {deleting ? 'Deleting…' : 'Delete account'}
-              </button>
-            </div>
-          </form>
         </div>
       )}
 

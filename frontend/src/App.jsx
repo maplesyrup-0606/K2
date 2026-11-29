@@ -11,6 +11,8 @@ import Login from './pages/Login'
 import Onboarding from './pages/Onboarding'
 import Home from './pages/Home'
 import Profile from './pages/Profile'
+import Settings from './pages/Settings'
+import BlockedUsers from './pages/BlockedUsers'
 import SessionPage from './pages/SessionPage'
 import PostPage from './pages/PostPage'
 import ComposePage from './pages/ComposePage'
@@ -148,7 +150,7 @@ export default function App() {
             ) : !me.is_onboarded ? (
               <Navigate to="/onboarding" replace />
             ) : (
-              <Profile currentUser={me} onCurrentUserChange={setMe} onLogout={refresh} />
+              <Profile currentUser={me} onCurrentUserChange={setMe} />
             )
           }
         />
@@ -161,6 +163,30 @@ export default function App() {
               <Navigate to="/onboarding" replace />
             ) : (
               <SessionPage currentUser={me} />
+            )
+          }
+        />
+        <Route
+          path="/settings"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <Settings currentUser={me} onLogout={refresh} />
+            )
+          }
+        />
+        <Route
+          path="/settings/blocked"
+          element={
+            !me ? (
+              <Navigate to="/login" replace />
+            ) : !me.is_onboarded ? (
+              <Navigate to="/onboarding" replace />
+            ) : (
+              <BlockedUsers />
             )
           }
         />
