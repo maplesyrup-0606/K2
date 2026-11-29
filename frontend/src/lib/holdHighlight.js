@@ -5,7 +5,7 @@
 // Per-gym palettes are irrelevant because the reference colour always comes
 // from the hold the user actually tapped.
 
-export const WORK_WIDTH = 420
+export const WORK_WIDTH = 720
 export const DEFAULT_TOLERANCE = 1
 
 function rgbToHsv(r, g, b) {
@@ -68,17 +68,62 @@ export function sampleAt(analysis, fx, fy) {
   return sample
 }
 
-function matches(sample, h, s, v, tolerance) {
+// Two match strengths per pixel. "Core" is a confident match on hue and
+// saturation; "lenient" tolerates the darker, less saturated look of a hold's
+// shaded faces and is only accepted when connected to a core (hysteresis),
+// so shadows on a hold are kept while the wall is not. Brightness is almost
+// ignored on purpose: a hold at a different angle is the same colour, darker.
+function strength(sample, h, s, v, tolerance) {
   if (sample.chromatic) {
-    if (s < 0.18 || v < 0.14) return false
+    if (v < 0.07) return 0
     let dh = Math.abs(h - sample.hue)
     if (dh > 180) dh = 360 - dh
-    const d = Math.hypot(dh / (18 * tolerance), (s - sample.sat) / (0.3 * tolerance), (v - sample.val) / (0.37 * tolerance))
-    return d < 1
+    // Plastic holds and painted volumes of one route differ by ~15-20° of hue
+    // and a lot of saturation (measured: 48°/0.96 vs 31°/0.50 on one yellow
+    // route), so the core has to be this wide; the next colour over (orange
+    // vs yellow, blue vs purple) sits 25-30° away.
+    const satFloor = Math.min(0.25, sample.sat * 0.35)
+    if (dh < 17 * tolerance && s > Math.max(satFloor, 0.2) && v > 0.12) return 2
+    if (dh < 27 * tolerance && s > 0.12) return 1
+    return 0
   }
-  if (s > 0.28) return false
-  const d = Math.hypot((v - sample.val) / (0.16 * tolerance), (s - sample.sat) / (0.24 * tolerance))
-  return d < 1
+  // White / black / grey holds: little chroma, match on brightness only.
+  if (s > 0.3) return 0
+  const dv = Math.abs(v - sample.val)
+  if (dv < 0.12 * tolerance && s < 0.2) return 2
+  if (dv < 0.3 * tolerance) return 1
+  return 0
+}
+
+// Keep lenient pixels only where they connect (8-neighbour flood) to a core.
+function hysteresis(levels, width, height) {
+  const out = new Uint8Array(levels.length)
+  const stack = []
+  for (let p = 0; p < levels.length; p++) {
+    if (levels[p] === 2) {
+      out[p] = 255
+      stack.push(p)
+    }
+  }
+  while (stack.length) {
+    const p = stack.pop()
+    const x = p % width
+    const y = (p - x) / width
+    for (let dy = -1; dy <= 1; dy++) {
+      const ny = y + dy
+      if (ny < 0 || ny >= height) continue
+      for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx
+        if (nx < 0 || nx >= width) continue
+        const q = ny * width + nx
+        if (levels[q] && !out[q]) {
+          out[q] = 255
+          stack.push(q)
+        }
+      }
+    }
+  }
+  return out
 }
 
 // 3x3 erosion/dilation as two separable passes over a 0/255 byte mask.
@@ -112,18 +157,20 @@ function morph(mask, width, height, radius, keepMax) {
 // Returns a canvas (working size) whose alpha is the soft "keep" mask.
 export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE) {
   const { width, height, hue, sat, val } = analysis
-  let mask = new Uint8Array(width * height)
-  for (let p = 0; p < mask.length; p++) {
+  const levels = new Uint8Array(width * height)
+  for (let p = 0; p < levels.length; p++) {
+    let best = 0
     for (const sample of samples) {
-      if (matches(sample, hue[p], sat[p], val[p], tolerance)) {
-        mask[p] = 255
-        break
-      }
+      const level = strength(sample, hue[p], sat[p], val[p], tolerance)
+      if (level > best) best = level
+      if (best === 2) break
     }
+    levels[p] = best
   }
+  let mask = hysteresis(levels, width, height)
   mask = morph(mask, width, height, 1, false) // erode: drop specks
   mask = morph(mask, width, height, 1, true) // dilate back
-  mask = morph(mask, width, height, 3, true) // halo around each hold
+  mask = morph(mask, width, height, 4, true) // halo around each hold
   const raw = document.createElement('canvas')
   raw.width = width
   raw.height = height
@@ -131,11 +178,12 @@ export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE
   const imageData = rawContext.createImageData(width, height)
   for (let p = 0, i = 3; p < mask.length; p++, i += 4) imageData.data[i] = mask[p]
   rawContext.putImageData(imageData, 0, 0)
+  // Feather: a wide blur turns the square-ish dilation into a soft, round edge.
   const soft = document.createElement('canvas')
   soft.width = width
   soft.height = height
   const softContext = soft.getContext('2d')
-  softContext.filter = 'blur(2.5px)'
+  softContext.filter = 'blur(5px)'
   softContext.drawImage(raw, 0, 0)
   return soft
 }
