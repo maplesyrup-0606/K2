@@ -4,13 +4,16 @@ services:
     restart: unless-stopped
     env_file: ./backend/.env
     environment:
-      FRONTEND_URL: https://goon-pod.tail26570e.ts.net
-      OAUTH_REDIRECT_URI: https://goon-pod.tail26570e.ts.net/api/auth/google/callback
+      FRONTEND_URL: https://k2bouldering.com
+      OAUTH_REDIRECT_URI: https://k2bouldering.com/api/auth/google/callback
       PYTHONUNBUFFERED: "1"
       FEEDBACK_ENV: prod
     volumes:
       - ./backend/app.db:/app/app.db
       - ./backend/media:/app/media
+      # Firebase Admin key for native push (gitignored); FIREBASE_SERVICE_ACCOUNT_JSON
+      # in backend/.env names it by this relative path, valid in dev and here.
+      - ./backend/firebase-service-account.json:/app/firebase-service-account.json:ro
 
   frontend:
     build: ./frontend

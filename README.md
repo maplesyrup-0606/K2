@@ -161,7 +161,7 @@ Backend tests run against a throwaway SQLite database, never against `app.db` or
 ### First-time deploy
 
 1. Create `backend/.env` with the variables below. The same file is read by the dev server and the production container, so a secret added for development is already present in production.
-2. In `docker-compose.yml`, replace `goon-pod.tail26570e.ts.net` with your Tailscale hostname in `FRONTEND_URL` and `OAUTH_REDIRECT_URI`.
+2. In `docker-compose.yml`, set `FRONTEND_URL` and `OAUTH_REDIRECT_URI` to your public domain (production is `https://k2bouldering.com`, served by a Cloudflare Tunnel to the frontend container on port 8080).
 3. Run `./deploy.sh`.
 
 ### Deploying updates
