@@ -1,56 +1,122 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { HOLD_COLORS, OUTCOMES, ATTEMPTS, GRADE_RANGES } from '../lib/postFieldOptions'
 import { makeThumbnail } from '../lib/draftStorage'
 import { getImageAspectRatio } from '../lib/imageAspect'
-import { analyse, sampleAt, buildMaskCanvas, DEFAULT_TOLERANCE } from '../lib/holdHighlight'
+import { analyse, sampleAt, buildMaskCanvas, anchorForFamily, DEFAULT_TOLERANCE } from '../lib/holdHighlight'
 import Label from './Label'
 
-// ── Canvas helpers (route-highlight lasso tool) ────────────────────────────────
+// ── Photo editing ─────────────────────────────────────────────────────────────
+// Two edits can apply to a photo, both re-applied from the original on every
+// change so nothing compounds: a lasso (dim outside a drawn outline) and a
+// hold-colour highlight (dim everything that is not a hold of the chosen
+// colour). The highlight follows the "Hold color" chip automatically; its
+// reference shade is found in the photo (lib/holdHighlight), and "Adjust"
+// lets the user tap a hold to re-anchor it.
+
+const DIM = 0.65
+const FAMILY_BY_HEX = Object.fromEntries(HOLD_COLORS.map(({ hex, name }) => [hex, name.toLowerCase()]))
+
+function coverRect(img, W, H) {
+  const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
+  const srcW = W / scale
+  const srcH = H / scale
+  return { srcX: (img.naturalWidth - srcW) / 2, srcY: (img.naturalHeight - srcH) / 2, srcW, srcH }
+}
 
 function drawImageCover(ctx, img, W, H) {
   ctx.imageSmoothingEnabled = true
   ctx.imageSmoothingQuality = 'high'
-  const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
-  const srcW = W / scale
-  const srcH = H / scale
-  const srcX = (img.naturalWidth - srcW) / 2
-  const srcY = (img.naturalHeight - srcH) / 2
+  const { srcX, srcY, srcW, srcH } = coverRect(img, W, H)
   ctx.drawImage(img, srcX, srcY, srcW, srcH, 0, 0, W, H)
 }
 
-function buildOverlay(W, H, points) {
-  const maskCanvas = document.createElement('canvas')
-  maskCanvas.width = W
-  maskCanvas.height = H
-  const mCtx = maskCanvas.getContext('2d')
-  const blur = Math.round(Math.min(W, H) * 0.025)
-  mCtx.filter = `blur(${blur}px)`
-  mCtx.fillStyle = 'white'
-  mCtx.beginPath()
-  points.forEach((pt, i) => (i === 0 ? mCtx.moveTo(pt.x, pt.y) : mCtx.lineTo(pt.x, pt.y)))
-  mCtx.closePath()
-  mCtx.fill()
-  mCtx.filter = 'none'
-
-  const oCanvas = document.createElement('canvas')
-  oCanvas.width = W
-  oCanvas.height = H
-  const oCtx = oCanvas.getContext('2d')
-  oCtx.fillStyle = 'rgba(0,0,0,0.65)'
-  oCtx.fillRect(0, 0, W, H)
-  oCtx.globalCompositeOperation = 'destination-out'
-  oCtx.drawImage(maskCanvas, 0, 0)
-  return oCanvas
+// For the exported photo: a phone picture is 3-4x the output size, and a
+// one-step canvas downscale is a cheap filter that reads soft. The browser's
+// bitmap resizer does a proper multi-tap resample; fall back to the plain
+// draw where it is unavailable.
+async function drawImageCoverHighQuality(ctx, img, W, H) {
+  const { srcX, srcY, srcW, srcH } = coverRect(img, W, H)
+  try {
+    const bitmap = await createImageBitmap(img, srcX, srcY, srcW, srcH, {
+      resizeWidth: Math.round(W),
+      resizeHeight: Math.round(H),
+      resizeQuality: 'high',
+    })
+    ctx.drawImage(bitmap, 0, 0, W, H)
+    bitmap.close?.()
+  } catch {
+    drawImageCover(ctx, img, W, H)
+  }
 }
 
-function renderFrame(canvas, img, points, overlay = null) {
+// Lasso "keep" mask: white inside the outline (points as fractions of W/H),
+// feathered.
+function lassoMask(W, H, points) {
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')
+  ctx.filter = `blur(${Math.round(Math.min(W, H) * 0.025)}px)`
+  ctx.fillStyle = 'white'
+  ctx.beginPath()
+  points.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x * W, pt.y * H) : ctx.lineTo(pt.x * W, pt.y * H)))
+  ctx.closePath()
+  ctx.fill()
+  return canvas
+}
+
+// Colour "keep" mask scaled onto the cover-fitted image area.
+function colourMask(W, H, img, analysis, samples, tolerance) {
+  const mask = buildMaskCanvas(analysis, samples, tolerance)
+  const scale = Math.max(W / img.naturalWidth, H / img.naturalHeight)
+  const drawnW = img.naturalWidth * scale
+  const drawnH = img.naturalHeight * scale
+  const canvas = document.createElement('canvas')
+  canvas.width = W
+  canvas.height = H
+  const ctx = canvas.getContext('2d')
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(mask, (W - drawnW) / 2, (H - drawnH) / 2, drawnW, drawnH)
+  return canvas
+}
+
+// The dimming overlay for the current edits, or null when there are none.
+function buildOverlay(W, H, img, analysis, { lassoPoints, samples, tolerance, highlightOn }) {
+  const useLasso = lassoPoints.length >= 3
+  const useColour = highlightOn && samples.length > 0 && analysis
+  if (!useLasso && !useColour) return null
+  let keep = null
+  if (useLasso) keep = lassoMask(W, H, lassoPoints)
+  if (useColour) {
+    const colour = colourMask(W, H, img, analysis, samples, tolerance)
+    if (keep) {
+      const ctx = keep.getContext('2d')
+      ctx.globalCompositeOperation = 'destination-in'
+      ctx.drawImage(colour, 0, 0)
+    } else {
+      keep = colour
+    }
+  }
+  const overlay = document.createElement('canvas')
+  overlay.width = W
+  overlay.height = H
+  const ctx = overlay.getContext('2d')
+  ctx.fillStyle = `rgba(0,0,0,${DIM})`
+  ctx.fillRect(0, 0, W, H)
+  ctx.globalCompositeOperation = 'destination-out'
+  ctx.drawImage(keep, 0, 0)
+  return overlay
+}
+
+function renderFrame(canvas, img, overlay, strokePoints = []) {
   if (!canvas || !img) return
   const { width: W, height: H } = canvas
   const ctx = canvas.getContext('2d')
   ctx.clearRect(0, 0, W, H)
   drawImageCover(ctx, img, W, H)
   if (overlay) ctx.drawImage(overlay, 0, 0)
-  if (points.length < 2) return
+  if (strokePoints.length < 2) return
   ctx.save()
   ctx.strokeStyle = 'rgba(255,255,255,0.88)'
   ctx.lineWidth = 2
@@ -60,26 +126,28 @@ function renderFrame(canvas, img, points, overlay = null) {
   ctx.shadowColor = 'rgba(0,0,0,0.6)'
   ctx.shadowBlur = 3
   ctx.beginPath()
-  points.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)))
-  if (overlay) ctx.closePath()
+  strokePoints.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x, pt.y) : ctx.lineTo(pt.x, pt.y)))
   ctx.stroke()
   ctx.restore()
 }
 
 function getCanvasPoint(e, canvas) {
   const rect = canvas.getBoundingClientRect()
-  const src = e.touches ? e.touches[0] : e
+  const src = e.touches ? e.touches[0] : e.changedTouches ? e.changedTouches[0] : e
   return {
     x: Math.max(0, Math.min(canvas.width, (src.clientX - rect.left) * (canvas.width / rect.width))),
     y: Math.max(0, Math.min(canvas.height, (src.clientY - rect.top) * (canvas.height / rect.height))),
   }
 }
 
+const NO_EDITS = { lassoPoints: [], tolerance: DEFAULT_TOLERANCE, highlightOn: true }
+const NO_TAPS = { family: null, samples: [] }
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
-// Renders the create-mode field set (photo/lasso, grade, hold color, outcome,
-// attempts, notes, gym trigger) for one post. Fully controlled
-// via `card`/`onChange` so a batch composer can mount one instance per card.
+// Renders the create-mode field set (photo, grade, hold color, outcome,
+// attempts, notes, gym trigger) for one post. Fully controlled via
+// `card`/`onChange` so a batch composer can mount one instance per card.
 export default function PostFields({
   card,
   onChange,
@@ -87,122 +155,174 @@ export default function PostFields({
   onGymOpen,
 }) {
   const [localError, setLocalError] = useState(null)
-  // Photo editing mode: 'lasso' draws around the route, 'color' (experimental)
-  // taps holds to keep everything of that colour. Either bakes into the photo.
-  const [mode, setMode] = useState(null)
+  const [mode, setMode] = useState(null) // 'lasso' | 'adjust' | null
   const lassoActive = mode === 'lasso'
-  const colorActive = mode === 'color'
-  const [lassoApplied, setLassoApplied] = useState(false)
-  const [tolerance, setTolerance] = useState(DEFAULT_TOLERANCE)
-  const [sampleCount, setSampleCount] = useState(0)
-  const samplesRef = useRef([])
-  const analysisRef = useRef(null)
+  const adjustActive = mode === 'adjust'
+  const [edits, setEdits] = useState(NO_EDITS)
+  // Taps in Adjust mode override the automatic anchor, per colour family.
+  const [taps, setTaps] = useState(NO_TAPS)
+  const [analysis, setAnalysis] = useState(null)
+  // The original photo (what the user picked), kept so edits re-apply cleanly.
+  const [original, setOriginal] = useState({ file: card.photoFile ?? null, url: card.photoPreviewUrl ?? null, aspect: card.photoAspectRatio ?? 1 })
+  const [ready, setReady] = useState(0)
 
   const canvasRef = useRef(null)
   const imgRef = useRef(null)
-  const originalFileRef = useRef(card.photoFile ?? null)
-  const originalUrlRef = useRef(card.photoPreviewUrl ?? null)
-  const originalAspectRatioRef = useRef(card.photoAspectRatio ?? 1)
   const isDrawingRef = useRef(false)
-  const pointsRef = useRef([])
+  const strokeRef = useRef([])
+  const editedRef = useRef(false)
   const onChangeRef = useRef(onChange)
-
   useEffect(() => {
     onChangeRef.current = onChange
   }, [onChange])
 
   const gradeMin = GRADE_RANGES[card.gradeScale].min
   const gradeMax = GRADE_RANGES[card.gradeScale].max
+  const family = card.holdColor ? FAMILY_BY_HEX[card.holdColor] : null
+  // The hold-colour chip drives the highlight: the family's shade is anchored
+  // in this photo, unless the user tapped holds for this family.
+  const autoAnchor = useMemo(() => (family && analysis ? anchorForFamily(analysis, family) : null), [family, analysis])
+  const samples = useMemo(() => {
+    if (taps.family === family && taps.samples.length) return taps.samples
+    return autoAnchor ? [autoAnchor] : []
+  }, [taps, family, autoAnchor])
+  const noMatch = Boolean(family && analysis && samples.length === 0)
+  const hasEdits = edits.lassoPoints.length >= 3 || (edits.highlightOn && samples.length > 0)
+  const applied = useMemo(() => ({ ...edits, samples }), [edits, samples])
 
-  // Load the image into the canvas when an editing mode activates. Lasso
-  // starts from the original; colour mode starts from whatever is showing,
-  // so a lasso drawn first is kept and the colour pass refines inside it.
+  // Decode the original once per photo and analyse it for the colour tool.
   useEffect(() => {
-    if (!mode) return
-    const canvas = canvasRef.current
-    const source = mode === 'color' ? (card.photoPreviewUrl || originalUrlRef.current) : originalUrlRef.current
-    if (!canvas || !source) return
-
+    if (!original.url) return
+    let cancelled = false
     const img = new window.Image()
     img.onload = () => {
+      if (cancelled) return
       imgRef.current = img
-      analysisRef.current = mode === 'color' ? analyse(img) : null
-      samplesRef.current = []
-      setSampleCount(0)
-      requestAnimationFrame(() => {
-        const c = canvasRef.current
-        if (!c) return
-        c.width = c.offsetWidth || 400
-        c.height = c.offsetHeight || 400
-        renderFrame(c, img, [])
-      })
+      setAnalysis(analyse(img))
+      setReady((n) => n + 1)
     }
-    img.src = source
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- the preview URL is read once, on entering a mode
-  }, [mode])
+    img.src = original.url
+    return () => {
+      cancelled = true
+    }
+  }, [original.url])
 
-  // Render the current image with an overlay at up to 1200px and hand the
-  // result to the card as its photo. `makeOverlay(width, height)` builds the
-  // overlay at the output size.
-  function bake(canvas, makeOverlay) {
-    const img = imgRef.current
-    const canvasRatio = canvas.width / canvas.height
-    const maxDim = 1200
-    const outW = canvasRatio >= 1
-      ? Math.min(img.naturalWidth, maxDim)
-      : Math.min(img.naturalHeight, maxDim) * canvasRatio
-    const outH = outW / canvasRatio
-    const hiResCanvas = document.createElement('canvas')
-    hiResCanvas.width = outW
-    hiResCanvas.height = outH
-    const hiResCtx = hiResCanvas.getContext('2d')
-    drawImageCover(hiResCtx, img, outW, outH)
-    hiResCtx.drawImage(makeOverlay(outW, outH), 0, 0)
-    hiResCanvas.toBlob((blob) => {
-      if (!blob) return
-      const file = new File([blob], 'photo.jpg', { type: 'image/jpeg' })
-      const url = URL.createObjectURL(blob)
-      setLassoApplied(true)
-      setMode(null)
-      onChangeRef.current({ photoFile: file, photoPreviewUrl: url })
-      makeThumbnail(file).then((thumb) => {
-        if (thumb) onChangeRef.current({ photoThumbDataUrl: thumb })
-      })
-    }, 'image/jpeg', 0.95)
-  }
-
-  // Colour mode: the overlay for the current samples/tolerance, at any size.
-  // The mask is computed once at working size and scaled; the canvas draws
-  // the photo with object-fit: cover, so the mask is scaled the same way.
-  function colorOverlayFor(width, height) {
-    const img = imgRef.current
-    const mask = buildMaskCanvas(analysisRef.current, samplesRef.current, tolerance)
-    const scale = Math.max(width / img.naturalWidth, height / img.naturalHeight)
-    const drawnW = img.naturalWidth * scale
-    const drawnH = img.naturalHeight * scale
-    const overlay = document.createElement('canvas')
-    overlay.width = width
-    overlay.height = height
-    const context = overlay.getContext('2d')
-    context.fillStyle = 'rgba(0,0,0,0.65)'
-    context.fillRect(0, 0, width, height)
-    context.globalCompositeOperation = 'destination-out'
-    context.imageSmoothingEnabled = true
-    context.imageSmoothingQuality = 'high'
-    context.drawImage(mask, (width - drawnW) / 2, (height - drawnH) / 2, drawnW, drawnH)
-    return overlay
-  }
-
-  function renderColorPreview() {
-    const canvas = canvasRef.current
-    if (!canvas || !imgRef.current || !analysisRef.current) return
-    const overlay = samplesRef.current.length ? colorOverlayFor(canvas.width, canvas.height) : null
-    renderFrame(canvas, imgRef.current, [], overlay)
-  }
-
-  // Colour mode: a tap samples the hold under the finger.
+  // Re-apply the edits to the original and hand the result to the card.
   useEffect(() => {
-    if (!colorActive) return
+    const img = imgRef.current
+    if (!ready || !img) return
+    if (!hasEdits) {
+      if (editedRef.current) {
+        editedRef.current = false
+        onChangeRef.current({ photoFile: original.file, photoPreviewUrl: original.url, photoAspectRatio: original.aspect })
+        if (original.file) makeThumbnail(original.file).then((thumb) => thumb && onChangeRef.current({ photoThumbDataUrl: thumb }))
+      }
+      return
+    }
+    let cancelled = false
+    const timer = setTimeout(async () => {
+      const ratio = original.aspect || 1
+      const maxDim = 1200
+      const outW = ratio >= 1 ? Math.min(img.naturalWidth, maxDim) : Math.min(img.naturalHeight, maxDim) * ratio
+      const outH = outW / ratio
+      const canvas = document.createElement('canvas')
+      canvas.width = outW
+      canvas.height = outH
+      const ctx = canvas.getContext('2d')
+      const overlay = buildOverlay(outW, outH, img, analysis, applied)
+      await drawImageCoverHighQuality(ctx, img, outW, outH)
+      if (cancelled) return
+      if (overlay) ctx.drawImage(overlay, 0, 0)
+      canvas.toBlob((blob) => {
+        if (!blob || cancelled) return
+        const file = new File([blob], 'photo.jpg', { type: 'image/jpeg' })
+        editedRef.current = true
+        onChangeRef.current({ photoFile: file, photoPreviewUrl: URL.createObjectURL(blob) })
+        makeThumbnail(file).then((thumb) => thumb && onChangeRef.current({ photoThumbDataUrl: thumb }))
+      }, 'image/jpeg', 0.95)
+    }, 120)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- original.* are stable per photo; hasEdits derives from applied
+  }, [ready, applied])
+
+  // Editing canvas: size it and draw the original with the current overlay.
+  function paintCanvas(strokePoints = []) {
+    const canvas = canvasRef.current
+    const img = imgRef.current
+    if (!canvas || !img) return
+    if (!canvas.width || canvas.width !== canvas.offsetWidth) {
+      canvas.width = canvas.offsetWidth || 400
+      canvas.height = canvas.offsetHeight || 400
+    }
+    const overlay = lassoActive
+      ? null
+      : buildOverlay(canvas.width, canvas.height, img, analysis, applied)
+    renderFrame(canvas, img, overlay, strokePoints)
+  }
+  useEffect(() => {
+    if (!mode) return
+    requestAnimationFrame(() => paintCanvas())
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- repaint on mode/edit changes only
+  }, [mode, applied, ready])
+
+  // Lasso mode: draw an outline; on release it becomes the lasso edit.
+  useEffect(() => {
+    if (!lassoActive) return
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const onStart = (e) => {
+      e.preventDefault()
+      e.stopPropagation()
+      isDrawingRef.current = true
+      strokeRef.current = [getCanvasPoint(e, canvas)]
+      paintCanvas(strokeRef.current)
+    }
+    const onMove = (e) => {
+      if (!isDrawingRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      strokeRef.current.push(getCanvasPoint(e, canvas))
+      paintCanvas(strokeRef.current)
+    }
+    const onEnd = (e) => {
+      if (!isDrawingRef.current) return
+      e.preventDefault()
+      e.stopPropagation()
+      isDrawingRef.current = false
+      const points = strokeRef.current
+      strokeRef.current = []
+      if (points.length < 8) {
+        paintCanvas()
+        return
+      }
+      const { width: W, height: H } = canvas
+      setEdits((cur) => ({ ...cur, lassoPoints: points.map((pt) => ({ x: pt.x / W, y: pt.y / H })) }))
+      setMode(null)
+    }
+    canvas.addEventListener('touchstart', onStart, { passive: false })
+    canvas.addEventListener('touchmove', onMove, { passive: false })
+    canvas.addEventListener('touchend', onEnd, { passive: false })
+    canvas.addEventListener('mousedown', onStart)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onEnd)
+    return () => {
+      canvas.removeEventListener('touchstart', onStart)
+      canvas.removeEventListener('touchmove', onMove)
+      canvas.removeEventListener('touchend', onEnd)
+      canvas.removeEventListener('mousedown', onStart)
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onEnd)
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers read refs
+  }, [lassoActive])
+
+  // Adjust mode: a tap samples the hold under the finger and re-anchors the
+  // highlight to it (a second tap adds a second shade).
+  useEffect(() => {
+    if (!adjustActive) return
     const canvas = canvasRef.current
     if (!canvas) return
     let start = null
@@ -213,21 +333,18 @@ export default function PostFields({
     const onUp = (e) => {
       if (!start) return
       e.preventDefault()
-      const end = e.changedTouches ? getCanvasPoint({ clientX: e.changedTouches[0].clientX, clientY: e.changedTouches[0].clientY }, canvas) : getCanvasPoint(e, canvas)
+      const end = getCanvasPoint(e, canvas)
       const moved = Math.hypot(end.x - start.x, end.y - start.y)
       start = null
-      if (moved > 8 || !imgRef.current || !analysisRef.current) return
-      // Canvas point -> fraction of the drawn (cover-fitted) image.
       const img = imgRef.current
+      if (moved > 8 || !img || !analysis) return
       const scale = Math.max(canvas.width / img.naturalWidth, canvas.height / img.naturalHeight)
-      const offsetX = (canvas.width - img.naturalWidth * scale) / 2
-      const offsetY = (canvas.height - img.naturalHeight * scale) / 2
-      const fx = (end.x - offsetX) / (img.naturalWidth * scale)
-      const fy = (end.y - offsetY) / (img.naturalHeight * scale)
+      const fx = (end.x - (canvas.width - img.naturalWidth * scale) / 2) / (img.naturalWidth * scale)
+      const fy = (end.y - (canvas.height - img.naturalHeight * scale) / 2) / (img.naturalHeight * scale)
       if (fx < 0 || fx > 1 || fy < 0 || fy > 1) return
-      samplesRef.current = [...samplesRef.current, sampleAt(analysisRef.current, fx, fy)]
-      setSampleCount(samplesRef.current.length)
-      renderColorPreview()
+      const sample = sampleAt(analysis, fx, fy)
+      setTaps((cur) => ({ family, samples: cur.family === family ? [...cur.samples, sample] : [sample] }))
+      setEdits((cur) => ({ ...cur, highlightOn: true }))
     }
     canvas.addEventListener('touchstart', onDown, { passive: false })
     canvas.addEventListener('touchend', onUp, { passive: false })
@@ -239,100 +356,7 @@ export default function PostFields({
       canvas.removeEventListener('mousedown', onDown)
       canvas.removeEventListener('mouseup', onUp)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- handlers read refs; re-bound per mode only
-  }, [colorActive])
-
-  // Re-render the colour preview when tolerance changes.
-  useEffect(() => {
-    if (colorActive) renderColorPreview()
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- renderColorPreview reads refs
-  }, [tolerance, colorActive])
-
-  function undoLastSample() {
-    samplesRef.current = samplesRef.current.slice(0, -1)
-    setSampleCount(samplesRef.current.length)
-    renderColorPreview()
-  }
-
-  function applyColorHighlight() {
-    const canvas = canvasRef.current
-    if (!canvas || !samplesRef.current.length) return
-    bake(canvas, (outW, outH) => colorOverlayFor(outW, outH))
-  }
-
-  // Attach drawing event listeners (non-passive touch so we can preventDefault)
-  useEffect(() => {
-    if (!lassoActive) return
-    const canvas = canvasRef.current
-    if (!canvas) return
-
-    const onStart = (e) => {
-      e.preventDefault()
-      e.stopPropagation()
-      isDrawingRef.current = true
-      pointsRef.current = [getCanvasPoint(e, canvas)]
-      renderFrame(canvas, imgRef.current, pointsRef.current)
-    }
-
-    const onMove = (e) => {
-      if (!isDrawingRef.current) return
-      e.preventDefault()
-      e.stopPropagation()
-      pointsRef.current.push(getCanvasPoint(e, canvas))
-      renderFrame(canvas, imgRef.current, pointsRef.current)
-    }
-
-    const onEnd = (e) => {
-      if (!isDrawingRef.current) return
-      e.preventDefault()
-      e.stopPropagation()
-      isDrawingRef.current = false
-      const points = pointsRef.current
-      if (points.length < 8) {
-        renderFrame(canvas, imgRef.current, [])
-        return
-      }
-      const overlay = buildOverlay(canvas.width, canvas.height, points)
-      renderFrame(canvas, imgRef.current, points, overlay)
-      bake(canvas, (outW, outH) => {
-        const scaleX = outW / canvas.width
-        const scaleY = outH / canvas.height
-        return buildOverlay(outW, outH, points.map((pt) => ({ x: pt.x * scaleX, y: pt.y * scaleY })))
-      })
-    }
-
-    canvas.addEventListener('touchstart', onStart, { passive: false })
-    canvas.addEventListener('touchmove', onMove, { passive: false })
-    canvas.addEventListener('touchend', onEnd, { passive: false })
-    canvas.addEventListener('mousedown', onStart)
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onEnd)
-
-    return () => {
-      canvas.removeEventListener('touchstart', onStart)
-      canvas.removeEventListener('touchmove', onMove)
-      canvas.removeEventListener('touchend', onEnd)
-      canvas.removeEventListener('mousedown', onStart)
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onEnd)
-    }
-  }, [lassoActive])
-
-  function handleClearLasso() {
-    setLassoApplied(false)
-    setMode(null)
-    pointsRef.current = []
-    onChange({
-      photoFile: originalFileRef.current,
-      photoPreviewUrl: originalUrlRef.current,
-      photoAspectRatio: originalAspectRatioRef.current,
-    })
-    if (originalFileRef.current) {
-      makeThumbnail(originalFileRef.current).then((thumb) => {
-        if (thumb) onChange({ photoThumbDataUrl: thumb })
-      })
-    }
-  }
+  }, [adjustActive, family, analysis])
 
   function handlePhotoChange(e) {
     const f = e.target.files[0]
@@ -343,14 +367,15 @@ export default function PostFields({
     }
     setLocalError(null)
     const url = URL.createObjectURL(f)
-    originalFileRef.current = f
-    originalUrlRef.current = url
     setMode(null)
-    setLassoApplied(false)
-    pointsRef.current = []
+    setEdits(NO_EDITS)
+    setTaps(NO_TAPS)
+    setAnalysis(null)
+    editedRef.current = false
+    setOriginal({ file: f, url, aspect: 1 })
     onChange({ photoFile: f, photoPreviewUrl: url, needsPhotoReattach: false, photoAspectRatio: 1 })
     getImageAspectRatio(f).then((ratio) => {
-      originalAspectRatioRef.current = ratio
+      setOriginal((cur) => (cur.file === f ? { ...cur, aspect: ratio } : cur))
       onChange({ photoAspectRatio: ratio })
     })
     makeThumbnail(f).then((thumb) => {
@@ -366,9 +391,13 @@ export default function PostFields({
     onChange(patch)
   }
 
+  const pill = 'text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition'
+  const highlightActive = edits.highlightOn && samples.length > 0
+  const colourName = card.holdColor ? HOLD_COLORS.find((c) => c.hex === card.holdColor)?.name : null
+
   return (
     <div>
-      {/* Photo — reattach prompt (post-restore), upload+lasso, or empty placeholder */}
+      {/* Photo — reattach prompt (post-restore), upload+edit tools, or empty placeholder */}
       <div
         className="w-full bg-stone-100 dark:bg-stone-800 rounded-xl overflow-hidden relative border border-stone-200 dark:border-stone-800"
         style={{ aspectRatio: card.photoAspectRatio || 1 }}
@@ -381,12 +410,7 @@ export default function PostFields({
             <div className="relative text-white text-sm text-center px-4 py-2 bg-black/60 rounded-lg">
               Tap to reattach photo
             </div>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handlePhotoChange}
-              className="hidden"
-            />
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="hidden" />
           </label>
         ) : !card.photoPreviewUrl ? (
           <label className="flex w-full h-full items-center justify-center cursor-pointer hover:bg-stone-200 dark:hover:bg-stone-700 transition">
@@ -394,117 +418,83 @@ export default function PostFields({
               <span className="text-2xl">＋</span>
               <div>Add photo</div>
             </div>
-            <input
-              type="file"
-              accept="image/jpeg,image/png,image/webp"
-              onChange={handlePhotoChange}
-              className="hidden"
-            />
+            <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="hidden" />
           </label>
         ) : !mode ? (
           <>
             <img src={card.photoPreviewUrl} alt="preview" className="w-full h-full object-contain" />
             <div
-              className="absolute bottom-0 inset-x-0 flex items-center justify-between px-3 py-2.5"
+              className="absolute bottom-0 inset-x-0 flex items-center justify-between gap-2 px-3 py-2.5"
               style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.5) 0%, transparent 100%)' }}
             >
-              {!lassoApplied ? (
-                <span className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => setMode('lasso')}
-                    className="flex items-center gap-1.5 text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition"
-                  >
+              <span className="flex items-center gap-1.5 min-w-0 flex-wrap">
+                {edits.lassoPoints.length >= 3 ? (
+                  <button type="button" onClick={() => setEdits((cur) => ({ ...cur, lassoPoints: [] }))} className={`${pill} flex items-center gap-1.5`}>
+                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                      <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/>
+                    </svg>
+                    Clear outline
+                  </button>
+                ) : (
+                  <button type="button" onClick={() => setMode('lasso')} className={`${pill} flex items-center gap-1.5`}>
                     <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
                       <path d="M12 20h9"/><path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z"/>
                     </svg>
                     Draw route
                   </button>
+                )}
+                {family && samples.length > 0 && (
                   <button
                     type="button"
-                    onClick={() => setMode('color')}
-                    className="flex items-center gap-1.5 text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition"
+                    role="switch"
+                    aria-checked={edits.highlightOn}
+                    aria-label="Highlight holds"
+                    onClick={() => setEdits((cur) => ({ ...cur, highlightOn: !cur.highlightOn }))}
+                    className={pill}
                   >
-                    <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                      <circle cx="12" cy="12" r="3" /><circle cx="12" cy="12" r="9" />
-                    </svg>
-                    Tap holds
+                    {edits.highlightOn ? 'Holds on' : 'Holds off'}
                   </button>
-                </span>
-              ) : (
-                <button
-                  type="button"
-                  onClick={handleClearLasso}
-                  className="flex items-center gap-1.5 text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition"
-                >
-                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-                    <polyline points="1 4 1 10 7 10"/><path d="M3.51 15a9 9 0 1 0 .49-3.51"/>
-                  </svg>
-                  Redraw
-                </button>
-              )}
-              <label className="cursor-pointer text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition">
+                )}
+                {noMatch && <span className="text-white/80 text-xs whitespace-nowrap">No {colourName?.toLowerCase()} found</span>}
+                {family && (highlightActive || noMatch) && (
+                  <button type="button" onClick={() => setMode('adjust')} className={pill}>
+                    Adjust
+                  </button>
+                )}
+              </span>
+              <label className={`cursor-pointer shrink-0 ${pill}`}>
                 Change
-                <input
-                  type="file"
-                  accept="image/jpeg,image/png,image/webp"
-                  onChange={handlePhotoChange}
-                  className="hidden"
-                />
+                <input type="file" accept="image/jpeg,image/png,image/webp" onChange={handlePhotoChange} className="hidden" />
               </label>
             </div>
           </>
         ) : (
           <>
-            <canvas
-              ref={canvasRef}
-              className="block w-full h-full"
-              style={{ touchAction: 'none', cursor: 'crosshair' }}
-            />
+            <canvas ref={canvasRef} className="block w-full h-full" style={{ touchAction: 'none', cursor: 'crosshair' }} />
             <div
-              className="absolute bottom-0 inset-x-0 flex items-center justify-between px-3 py-2.5 pointer-events-none"
+              className="absolute bottom-0 inset-x-0 flex items-center justify-between gap-2 px-3 py-2.5 pointer-events-none"
               style={{ background: 'linear-gradient(to top, rgba(0,0,0,0.5) 0%, transparent 100%)' }}
             >
               {lassoActive ? (
                 <span className="text-white/90 text-xs font-medium">Draw around your route</span>
               ) : (
                 <span className="pointer-events-auto flex items-center gap-2 min-w-0">
-                  <span className="text-white/90 text-xs font-medium whitespace-nowrap">
-                    {sampleCount ? `${sampleCount} colour${sampleCount > 1 ? 's' : ''}` : 'Tap a hold'}
-                  </span>
-                  {sampleCount > 0 && (
-                    <input
-                      type="range"
-                      min="0.6"
-                      max="1.6"
-                      step="0.05"
-                      value={tolerance}
-                      onChange={(e) => setTolerance(Number(e.target.value))}
-                      aria-label="Colour tolerance"
-                      className="w-20 accent-white"
-                    />
-                  )}
+                  <span className="text-white/90 text-xs font-medium whitespace-nowrap">Tap a hold</span>
+                  <input
+                    type="range"
+                    min="0.6"
+                    max="1.6"
+                    step="0.05"
+                    value={edits.tolerance}
+                    onChange={(e) => setEdits((cur) => ({ ...cur, tolerance: Number(e.target.value) }))}
+                    aria-label="Colour tolerance"
+                    className="w-20 accent-white"
+                  />
                 </span>
               )}
-              <span className="pointer-events-auto flex items-center gap-1.5">
-                {colorActive && sampleCount > 0 && (
-                  <>
-                    <button type="button" onClick={undoLastSample} className="text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition">
-                      Undo
-                    </button>
-                    <button type="button" onClick={applyColorHighlight} className="text-stone-900 text-xs font-semibold bg-white/90 hover:bg-white rounded-full px-3 py-1.5 transition">
-                      Done
-                    </button>
-                  </>
-                )}
-                <button
-                  type="button"
-                  onClick={() => setMode(null)}
-                  className="text-white text-xs font-medium bg-white/20 hover:bg-white/30 backdrop-blur-sm rounded-full px-3 py-1.5 transition"
-                >
-                  Cancel
-                </button>
-              </span>
+              <button type="button" onClick={() => setMode(null)} className={`pointer-events-auto ${pill}`}>
+                {lassoActive ? 'Cancel' : 'Done'}
+              </button>
             </div>
           </>
         )}

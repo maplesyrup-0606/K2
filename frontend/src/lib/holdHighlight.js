@@ -42,7 +42,63 @@ export function analyse(image) {
     sat[p] = s
     val[p] = v
   }
-  return { width, height, hue, sat, val }
+  return { width, height, hue, sat, val, backgrounds: findBackgrounds(hue, sat, val) }
+}
+
+// The wall (and usually the mats) are the biggest colour clusters in a climbing
+// photo. A coarse hue/saturation/value histogram finds them; each cluster is
+// summarised by its circular-mean hue, mean saturation and mean value so the
+// matcher can refuse wall-coloured pixels outright.
+const HUE_BINS = 24
+const SAT_BINS = 8
+const VAL_BINS = 8
+
+function findBackgrounds(hue, sat, val) {
+  const counts = new Uint32Array(HUE_BINS * SAT_BINS * VAL_BINS)
+  const binOf = (p) => {
+    const hb = Math.min(HUE_BINS - 1, Math.floor(hue[p] / (360 / HUE_BINS)))
+    const sb = Math.min(SAT_BINS - 1, Math.floor(sat[p] * SAT_BINS))
+    const vb = Math.min(VAL_BINS - 1, Math.floor(val[p] * VAL_BINS))
+    return (hb * SAT_BINS + sb) * VAL_BINS + vb
+  }
+  for (let p = 0; p < hue.length; p++) counts[binOf(p)]++
+  const order = Array.from(counts.keys()).sort((a, b) => counts[b] - counts[a])
+  const top = counts[order[0]]
+  const chosen = order.slice(0, 3).filter((bin, i) => i === 0 || counts[bin] > top * 0.45)
+  return chosen.map((bin) => {
+    let sinSum = 0
+    let cosSum = 0
+    let satSum = 0
+    let valSum = 0
+    let n = 0
+    for (let p = 0; p < hue.length; p++) {
+      if (binOf(p) !== bin) continue
+      const rad = (hue[p] * Math.PI) / 180
+      sinSum += Math.sin(rad)
+      cosSum += Math.cos(rad)
+      satSum += sat[p]
+      valSum += val[p]
+      n++
+    }
+    const meanHue = ((Math.atan2(sinSum, cosSum) * 180) / Math.PI + 360) % 360
+    return { hue: meanHue, sat: satSum / n, val: valSum / n, share: n / hue.length }
+  })
+}
+
+// True when a pixel looks like one of the background clusters. Brightness is
+// given a wide berth so a shadow cast on the wall is still "wall".
+function isBackground(backgrounds, h, s, v) {
+  for (const bg of backgrounds) {
+    if (bg.sat < 0.16) {
+      // Grey / white wall or black mats: little chroma, compare lightness.
+      if (s < bg.sat + 0.12 && Math.abs(v - bg.val) < 0.35) return true
+      continue
+    }
+    let dh = Math.abs(h - bg.hue)
+    if (dh > 180) dh = 360 - dh
+    if (dh < 11 && Math.abs(s - bg.sat) < 0.13 && Math.abs(v - bg.val) < 0.45) return true
+  }
+  return false
 }
 
 // Median colour of a small window around a point given in image-fraction
@@ -65,6 +121,9 @@ export function sampleAt(analysis, fx, fy) {
   const median = (list) => list.sort((a, b) => a - b)[list.length >> 1]
   const sample = { hue: median(hues), sat: median(sats), val: median(vals) }
   sample.chromatic = sample.sat > 0.24 && sample.val > 0.2
+  // A route coloured like the wall cannot use the wall filter; the lasso is
+  // the tool for that case, but do not silently return nothing.
+  sample.wallLike = isBackground(analysis.backgrounds, sample.hue, sample.sat, sample.val)
   return sample
 }
 
@@ -95,13 +154,16 @@ function strength(sample, h, s, v, tolerance) {
   return 0
 }
 
-// Keep lenient pixels only where they connect (8-neighbour flood) to a core.
-function hysteresis(levels, width, height) {
+// Grow from core pixels into lenient ones (8-neighbour flood), but only
+// within `reach` pixels of a core (a shaded face is next to a lit one; the
+// wall goes on forever) and drop components smaller than `minArea`.
+function hysteresis(levels, width, height, reach, minArea) {
   const out = new Uint8Array(levels.length)
+  const dist = new Uint16Array(levels.length).fill(65535)
   const stack = []
   for (let p = 0; p < levels.length; p++) {
     if (levels[p] === 2) {
-      out[p] = 255
+      dist[p] = 0
       stack.push(p)
     }
   }
@@ -109,6 +171,7 @@ function hysteresis(levels, width, height) {
     const p = stack.pop()
     const x = p % width
     const y = (p - x) / width
+    const next = dist[p] + 1
     for (let dy = -1; dy <= 1; dy++) {
       const ny = y + dy
       if (ny < 0 || ny >= height) continue
@@ -116,12 +179,40 @@ function hysteresis(levels, width, height) {
         const nx = x + dx
         if (nx < 0 || nx >= width) continue
         const q = ny * width + nx
-        if (levels[q] && !out[q]) {
-          out[q] = 255
+        if (!levels[q]) continue
+        const candidate = levels[q] === 2 ? 0 : next
+        if (candidate < dist[q] && candidate <= reach) {
+          dist[q] = candidate
           stack.push(q)
         }
       }
     }
+  }
+  // Components by area (second flood over the accepted set).
+  const seen = new Uint8Array(levels.length)
+  for (let p = 0; p < levels.length; p++) {
+    if (dist[p] === 65535 || seen[p]) continue
+    const members = [p]
+    seen[p] = 1
+    for (let i = 0; i < members.length; i++) {
+      const m = members[i]
+      const x = m % width
+      const y = (m - x) / width
+      for (let dy = -1; dy <= 1; dy++) {
+        const ny = y + dy
+        if (ny < 0 || ny >= height) continue
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx
+          if (nx < 0 || nx >= width) continue
+          const q = ny * width + nx
+          if (dist[q] !== 65535 && !seen[q]) {
+            seen[q] = 1
+            members.push(q)
+          }
+        }
+      }
+    }
+    if (members.length >= minArea) for (const m of members) out[m] = 255
   }
   return out
 }
@@ -156,9 +247,11 @@ function morph(mask, width, height, radius, keepMax) {
 
 // Returns a canvas (working size) whose alpha is the soft "keep" mask.
 export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE) {
-  const { width, height, hue, sat, val } = analysis
+  const { width, height, hue, sat, val, backgrounds } = analysis
+  const useWallFilter = samples.every((sample) => !sample.wallLike)
   const levels = new Uint8Array(width * height)
   for (let p = 0; p < levels.length; p++) {
+    if (useWallFilter && isBackground(backgrounds, hue[p], sat[p], val[p])) continue
     let best = 0
     for (const sample of samples) {
       const level = strength(sample, hue[p], sat[p], val[p], tolerance)
@@ -167,10 +260,14 @@ export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE
     }
     levels[p] = best
   }
-  let mask = hysteresis(levels, width, height)
-  mask = morph(mask, width, height, 1, false) // erode: drop specks
-  mask = morph(mask, width, height, 1, true) // dilate back
-  mask = morph(mask, width, height, 4, true) // halo around each hold
+  const reach = Math.round(width * 0.02) // ~14px at 720: a shaded face, not a wall
+  const minArea = Math.round(width * height * 0.00012) // ~80px at 720x960
+  let mask = hysteresis(levels, width, height, reach, minArea)
+  mask = morph(mask, width, height, 2, false) // open: shave thin fringes
+  mask = morph(mask, width, height, 2, true)
+  mask = morph(mask, width, height, 2, true) // close: fill pits in the outline
+  mask = morph(mask, width, height, 2, false)
+  mask = morph(mask, width, height, 4, true) // halo
   const raw = document.createElement('canvas')
   raw.width = width
   raw.height = height
@@ -183,7 +280,83 @@ export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE
   soft.width = width
   soft.height = height
   const softContext = soft.getContext('2d')
-  softContext.filter = 'blur(5px)'
+  softContext.filter = 'blur(7px)'
   softContext.drawImage(raw, 0, 0)
   return soft
+}
+
+// ── Colour families ────────────────────────────────────────────────────────
+// The composer's hold-colour chips name a family; the actual shade differs per
+// gym, so the reference sample is found in the photo: the dominant hue of
+// non-background pixels inside the family's band, with that hue's own
+// saturation and value. Returns null when the photo has no such holds.
+const FAMILIES = {
+  red: { hue: 0, half: 16 },
+  orange: { hue: 27, half: 13 },
+  yellow: { hue: 52, half: 16 },
+  green: { hue: 120, half: 45 },
+  blue: { hue: 218, half: 32 },
+  purple: { hue: 278, half: 25 },
+  pink: { hue: 333, half: 20 },
+  black: { achromatic: true, test: (s, v) => s < 0.35 && v < 0.22 },
+  white: { achromatic: true, test: (s, v) => s < 0.18 && v > 0.78 },
+  gray: { achromatic: true, test: (s, v) => s < 0.15 && v > 0.3 && v < 0.7 },
+}
+
+function hueDistance(a, b) {
+  const d = Math.abs(a - b)
+  return d > 180 ? 360 - d : d
+}
+
+export function anchorForFamily(analysis, familyName) {
+  const family = FAMILIES[familyName]
+  if (!family) return null
+  const { hue, sat, val, backgrounds } = analysis
+  const total = hue.length
+  const minPixels = Math.max(40, Math.round(total * 0.0004))
+  if (family.achromatic) {
+    const sats = []
+    const vals = []
+    for (let p = 0; p < total; p += 2) {
+      if (!family.test(sat[p], val[p])) continue
+      if (isBackground(backgrounds, hue[p], sat[p], val[p])) continue
+      sats.push(sat[p])
+      vals.push(val[p])
+    }
+    if (sats.length * 2 < minPixels) return null
+    const median = (list) => list.sort((a, b) => a - b)[list.length >> 1]
+    return { hue: 0, sat: median(sats), val: median(vals), chromatic: false, wallLike: false }
+  }
+  // Hue histogram (1° bins) of saturated, non-background pixels in the band.
+  const bins = new Uint32Array(360)
+  let count = 0
+  for (let p = 0; p < total; p += 2) {
+    if (sat[p] < 0.3 || val[p] < 0.15) continue
+    if (hueDistance(hue[p], family.hue) > family.half) continue
+    if (isBackground(backgrounds, hue[p], sat[p], val[p])) continue
+    bins[Math.floor(hue[p]) % 360]++
+    count++
+  }
+  if (count * 2 < minPixels) return null
+  let bestHue = family.hue
+  let bestScore = -1
+  for (let h = 0; h < 360; h++) {
+    if (hueDistance(h, family.hue) > family.half) continue
+    let score = 0
+    for (let k = -4; k <= 4; k++) score += bins[(h + k + 360) % 360]
+    if (score > bestScore) {
+      bestScore = score
+      bestHue = h
+    }
+  }
+  const sats = []
+  const vals = []
+  for (let p = 0; p < total; p += 2) {
+    if (sat[p] < 0.3 || val[p] < 0.15 || hueDistance(hue[p], bestHue) > 8) continue
+    if (isBackground(backgrounds, hue[p], sat[p], val[p])) continue
+    sats.push(sat[p])
+    vals.push(val[p])
+  }
+  const median = (list) => list.sort((a, b) => a - b)[list.length >> 1]
+  return { hue: bestHue, sat: median(sats), val: median(vals), chromatic: true, wallLike: false }
 }
