@@ -70,6 +70,17 @@
 	<string>K2 reads photos you pick for a climb or your profile picture.</string>
 	<key>NSPhotoLibraryAddUsageDescription</key>
 	<string>K2 saves a shareable image of your climb to your photo library when you ask it to.</string>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>Google sign-in</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>com.googleusercontent.apps.649394219778-akp6b60trpni187g2op5niijt67k8dog</string>
+			</array>
+		</dict>
+	</array>
 	<key>UIViewControllerBasedStatusBarAppearance</key>
 	<true/>
 </dict>

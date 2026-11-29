@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "781111685007",
+    "project_id": "k2-firebase-c2523",
+    "storage_bucket": "k2-firebase-c2523.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:781111685007:android:18b0302d1296c5dd2f65fa",
+        "android_client_info": {
+          "package_name": "com.k2bouldering.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC74nQzRAUXMe8U8Oy4yZnpPchSbb98JgY"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
