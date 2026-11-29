@@ -5,7 +5,6 @@ import { POSTED_FLAG } from './ComposePage'
 import { SessionFeedCard } from '../components/SessionCards'
 import FabButton from '../components/FabButton'
 import NotificationsBell from '../components/NotificationsBell'
-import ThemeToggle from '../components/ThemeToggle'
 import { usePullToRefresh } from '../components/PullToRefresh'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
 import { useOnResume, useViewSettled } from '../lib/viewLifecycle'
@@ -117,7 +116,6 @@ export default function Home({ user, onLogout }) {
               </svg>
             </Link>
             <NotificationsBell />
-            <ThemeToggle />
             {user.is_admin && (
               <Link
                 to="/admin/invites"
