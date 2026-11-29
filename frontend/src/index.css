@@ -106,8 +106,13 @@ label {
 .view-top {
   touch-action: pan-y;
 }
-.view-top[data-dragging],
-.view-top[style*='translateX'] {
+.view-layer {
+  /* Keeps WebKit from re-rasterising the layer when its transform changes. */
+  backface-visibility: hidden;
+}
+/* The edge shadow only while the page is a moving, clipped box (fixed);
+   a settled page in document flow has none, so nothing repaints at rest. */
+.view-top.fixed {
   box-shadow: -12px 0 32px rgba(0, 0, 0, 0.18);
 }
 .view-top[data-dragging] * {
