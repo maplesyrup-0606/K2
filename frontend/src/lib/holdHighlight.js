@@ -101,6 +101,16 @@ function isBackground(backgrounds, h, s, v) {
   return false
 }
 
+// Yellow against plywood and black against shadow are the two ambiguous
+// pairs; samples in those bands get stricter rules (see strength()).
+// Measured on gym photos: plywood is hue 28-40° at saturation 0.12-0.52,
+// plastic yellow holds are 44-52° at 0.85+, so saturation separates them;
+// painted yellow volumes (31°, 0.51) are indistinguishable from the wall.
+function strictnessOf(sample) {
+  if (sample.chromatic) return sample.hue >= 34 && sample.hue <= 68 && sample.sat > 0.6 ? 'yellow' : null
+  return sample.val < 0.25 ? 'dark' : null
+}
+
 // Median colour of a small window around a point given in image-fraction
 // coordinates (0..1), so callers need not know the working size.
 export function sampleAt(analysis, fx, fy) {
@@ -124,6 +134,7 @@ export function sampleAt(analysis, fx, fy) {
   // A route coloured like the wall cannot use the wall filter; the lasso is
   // the tool for that case, but do not silently return nothing.
   sample.wallLike = isBackground(analysis.backgrounds, sample.hue, sample.sat, sample.val)
+  sample.strict = strictnessOf(sample)
   return sample
 }
 
@@ -137,6 +148,12 @@ function strength(sample, h, s, v, tolerance) {
     if (v < 0.07) return 0
     let dh = Math.abs(h - sample.hue)
     if (dh > 180) dh = 360 - dh
+    if (sample.strict === 'yellow') {
+      // Plywood never exceeds ~0.52 saturation; plastic yellow sits above 0.8.
+      if (dh < 12 * tolerance && s > 0.62 && v > 0.15) return 2
+      if (dh < 18 * tolerance && s > 0.5) return 1
+      return 0
+    }
     // Plastic holds and painted volumes of one route differ by ~15-20° of hue
     // and a lot of saturation (measured: 48°/0.96 vs 31°/0.50 on one yellow
     // route), so the core has to be this wide; the next colour over (orange
@@ -147,6 +164,12 @@ function strength(sample, h, s, v, tolerance) {
     return 0
   }
   // White / black / grey holds: little chroma, match on brightness only.
+  if (sample.strict === 'dark') {
+    // Black holds are darker and less tinted than shadow on a painted wall.
+    if (s < 0.28 && v < 0.13 * tolerance) return 2
+    if (s < 0.34 && v < 0.2 * tolerance) return 1
+    return 0
+  }
   if (s > 0.3) return 0
   const dv = Math.abs(v - sample.val)
   if (dv < 0.12 * tolerance && s < 0.2) return 2
@@ -245,7 +268,72 @@ function morph(mask, width, height, radius, keepMax) {
   return out
 }
 
-// Returns a canvas (working size) whose alpha is the soft "keep" mask.
+// Distance (in pixels, chamfer 3-4 approximation of Euclidean) from every
+// pixel to the nearest set pixel of a 0/255 mask. Two passes, no canvas
+// filters: this is what makes the outline round and smooth on every
+// browser, including iOS where canvas blur is unreliable.
+export function distanceField(mask, width, height) {
+  const INF = 1e9
+  const dist = new Float32Array(mask.length)
+  for (let p = 0; p < mask.length; p++) dist[p] = mask[p] ? 0 : INF
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const p = y * width + x
+      let d = dist[p]
+      if (x > 0) d = Math.min(d, dist[p - 1] + 3)
+      if (y > 0) {
+        d = Math.min(d, dist[p - width] + 3)
+        if (x > 0) d = Math.min(d, dist[p - width - 1] + 4)
+        if (x < width - 1) d = Math.min(d, dist[p - width + 1] + 4)
+      }
+      dist[p] = d
+    }
+  }
+  for (let y = height - 1; y >= 0; y--) {
+    for (let x = width - 1; x >= 0; x--) {
+      const p = y * width + x
+      let d = dist[p]
+      if (x < width - 1) d = Math.min(d, dist[p + 1] + 3)
+      if (y < height - 1) {
+        d = Math.min(d, dist[p + width] + 3)
+        if (x < width - 1) d = Math.min(d, dist[p + width + 1] + 4)
+        if (x > 0) d = Math.min(d, dist[p + width - 1] + 4)
+      }
+      dist[p] = d
+    }
+  }
+  for (let p = 0; p < dist.length; p++) dist[p] /= 3
+  return dist
+}
+
+// Soft alpha from a distance field: fully kept within `halo` px of a hold,
+// fading to zero over the next `feather` px with a smoothstep.
+export function softAlphaFromDistance(dist, halo, feather) {
+  const alpha = new Uint8ClampedArray(dist.length)
+  for (let p = 0; p < dist.length; p++) {
+    const d = dist[p]
+    if (d <= halo) {
+      alpha[p] = 255
+    } else if (d < halo + feather) {
+      const t = (d - halo) / feather
+      alpha[p] = Math.round(255 * (1 - t * t * (3 - 2 * t)))
+    }
+  }
+  return alpha
+}
+
+// Alpha plane -> canvas (alpha channel only).
+export function alphaToCanvas(alpha, width, height) {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d')
+  const imageData = context.createImageData(width, height)
+  for (let p = 0, i = 3; p < alpha.length; p++, i += 4) imageData.data[i] = alpha[p]
+  context.putImageData(imageData, 0, 0)
+  return canvas
+}
+
 export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE) {
   const { width, height, hue, sat, val, backgrounds } = analysis
   const useWallFilter = samples.every((sample) => !sample.wallLike)
@@ -260,29 +348,19 @@ export function buildMaskCanvas(analysis, samples, tolerance = DEFAULT_TOLERANCE
     }
     levels[p] = best
   }
-  const reach = Math.round(width * 0.02) // ~14px at 720: a shaded face, not a wall
+  const strict = samples.some((sample) => sample.strict)
+  const reach = Math.round(width * (strict ? 0.01 : 0.02)) // a shaded face, not a wall
   const minArea = Math.round(width * height * 0.00012) // ~80px at 720x960
   let mask = hysteresis(levels, width, height, reach, minArea)
   mask = morph(mask, width, height, 2, false) // open: shave thin fringes
   mask = morph(mask, width, height, 2, true)
   mask = morph(mask, width, height, 2, true) // close: fill pits in the outline
   mask = morph(mask, width, height, 2, false)
-  mask = morph(mask, width, height, 4, true) // halo
-  const raw = document.createElement('canvas')
-  raw.width = width
-  raw.height = height
-  const rawContext = raw.getContext('2d')
-  const imageData = rawContext.createImageData(width, height)
-  for (let p = 0, i = 3; p < mask.length; p++, i += 4) imageData.data[i] = mask[p]
-  rawContext.putImageData(imageData, 0, 0)
-  // Feather: a wide blur turns the square-ish dilation into a soft, round edge.
-  const soft = document.createElement('canvas')
-  soft.width = width
-  soft.height = height
-  const softContext = soft.getContext('2d')
-  softContext.filter = 'blur(7px)'
-  softContext.drawImage(raw, 0, 0)
-  return soft
+  // Round halo and feather from the distance field (no canvas blur).
+  const halo = width * 0.014 // ~10px at 720 => ~17px margin at 1200
+  const feather = width * 0.016
+  const alpha = softAlphaFromDistance(distanceField(mask, width, height), halo, feather)
+  return alphaToCanvas(alpha, width, height)
 }
 
 // ── Colour families ────────────────────────────────────────────────────────
@@ -325,13 +403,16 @@ export function anchorForFamily(analysis, familyName) {
     }
     if (sats.length * 2 < minPixels) return null
     const median = (list) => list.sort((a, b) => a - b)[list.length >> 1]
-    return { hue: 0, sat: median(sats), val: median(vals), chromatic: false, wallLike: false }
+    const anchor = { hue: 0, sat: median(sats), val: median(vals), chromatic: false, wallLike: false }
+    anchor.strict = familyName === 'black' ? 'dark' : strictnessOf(anchor)
+    return anchor
   }
   // Hue histogram (1° bins) of saturated, non-background pixels in the band.
   const bins = new Uint32Array(360)
   let count = 0
+  const minSat = familyName === 'yellow' ? 0.6 : 0.3
   for (let p = 0; p < total; p += 2) {
-    if (sat[p] < 0.3 || val[p] < 0.15) continue
+    if (sat[p] < minSat || val[p] < 0.15) continue
     if (hueDistance(hue[p], family.hue) > family.half) continue
     if (isBackground(backgrounds, hue[p], sat[p], val[p])) continue
     bins[Math.floor(hue[p]) % 360]++
@@ -352,11 +433,13 @@ export function anchorForFamily(analysis, familyName) {
   const sats = []
   const vals = []
   for (let p = 0; p < total; p += 2) {
-    if (sat[p] < 0.3 || val[p] < 0.15 || hueDistance(hue[p], bestHue) > 8) continue
+    if (sat[p] < minSat || val[p] < 0.15 || hueDistance(hue[p], bestHue) > 8) continue
     if (isBackground(backgrounds, hue[p], sat[p], val[p])) continue
     sats.push(sat[p])
     vals.push(val[p])
   }
   const median = (list) => list.sort((a, b) => a - b)[list.length >> 1]
-  return { hue: bestHue, sat: median(sats), val: median(vals), chromatic: true, wallLike: false }
+  const anchor = { hue: bestHue, sat: median(sats), val: median(vals), chromatic: true, wallLike: false }
+  anchor.strict = strictnessOf(anchor)
+  return anchor
 }

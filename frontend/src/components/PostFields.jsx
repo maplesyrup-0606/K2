@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { HOLD_COLORS, OUTCOMES, ATTEMPTS, GRADE_RANGES } from '../lib/postFieldOptions'
 import { makeThumbnail } from '../lib/draftStorage'
 import { getImageAspectRatio } from '../lib/imageAspect'
-import { analyse, sampleAt, buildMaskCanvas, anchorForFamily, DEFAULT_TOLERANCE } from '../lib/holdHighlight'
+import { analyse, sampleAt, buildMaskCanvas, anchorForFamily, distanceField, softAlphaFromDistance, alphaToCanvas, DEFAULT_TOLERANCE } from '../lib/holdHighlight'
 import Label from './Label'
 
 // ── Photo editing ─────────────────────────────────────────────────────────────
@@ -50,18 +50,35 @@ async function drawImageCoverHighQuality(ctx, img, W, H) {
 }
 
 // Lasso "keep" mask: white inside the outline (points as fractions of W/H),
-// feathered.
+// feathered outward with a distance field rather than a canvas blur (which
+// iOS does not apply reliably). Built at a working size and scaled up.
 function lassoMask(W, H, points) {
+  const scale = Math.min(1, 720 / W)
+  const w = Math.max(1, Math.round(W * scale))
+  const h = Math.max(1, Math.round(H * scale))
+  const raster = document.createElement('canvas')
+  raster.width = w
+  raster.height = h
+  const rctx = raster.getContext('2d', { willReadFrequently: true })
+  rctx.fillStyle = 'white'
+  rctx.beginPath()
+  points.forEach((pt, i) => (i === 0 ? rctx.moveTo(pt.x * w, pt.y * h) : rctx.lineTo(pt.x * w, pt.y * h)))
+  rctx.closePath()
+  rctx.fill()
+  const { data } = rctx.getImageData(0, 0, w, h)
+  const mask = new Uint8Array(w * h)
+  for (let p = 0, i = 3; p < mask.length; p++, i += 4) mask[p] = data[i] > 127 ? 255 : 0
+  const feather = Math.min(w, h) * 0.05
+  const alpha = softAlphaFromDistance(distanceField(mask, w, h), 0, feather)
+  const small = alphaToCanvas(alpha, w, h)
+  if (w === W && h === H) return small
   const canvas = document.createElement('canvas')
   canvas.width = W
   canvas.height = H
   const ctx = canvas.getContext('2d')
-  ctx.filter = `blur(${Math.round(Math.min(W, H) * 0.025)}px)`
-  ctx.fillStyle = 'white'
-  ctx.beginPath()
-  points.forEach((pt, i) => (i === 0 ? ctx.moveTo(pt.x * W, pt.y * H) : ctx.lineTo(pt.x * W, pt.y * H)))
-  ctx.closePath()
-  ctx.fill()
+  ctx.imageSmoothingEnabled = true
+  ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(small, 0, 0, W, H)
   return canvas
 }
 
