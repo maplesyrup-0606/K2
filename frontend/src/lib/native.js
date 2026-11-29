@@ -24,10 +24,14 @@ export function pathFromDeepLink(url) {
 export async function attachNativeShell({ navigate, getLocation, isRoot }) {
   if (!isNative) return () => {}
 
-  const [{ App }, { StatusBar, Style }] = await Promise.all([
+  const [{ App }, { StatusBar, Style }, { SplashScreen }] = await Promise.all([
     import('@capacitor/app'),
     import('@capacitor/status-bar'),
+    import('@capacitor/splash-screen'),
   ])
+  // The app has rendered its first frame by the time this runs (it is a
+  // mount effect); fade the native splash out over it instead of on a timer.
+  SplashScreen.hide({ fadeOutDuration: 200 }).catch(() => {})
 
   // Match the status bar text to the theme (index.css toggles .dark on html).
   const applyStatusBarStyle = () => {

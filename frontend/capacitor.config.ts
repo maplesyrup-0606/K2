@@ -28,6 +28,17 @@ const config: CapacitorConfig = {
       overlaysWebView: true,
       style: 'DEFAULT',
     },
+    // The native splash stays up until the web app says it is ready
+    // (lib/native.js hides it once the shell is attached), then fades.
+    SplashScreen: {
+      launchAutoHide: false,
+      launchFadeOutDuration: 200,
+      backgroundColor: '#0c0a09',
+      androidScaleType: 'CENTER_CROP',
+      showSpinner: false,
+      splashFullScreen: false,
+      splashImmersive: false,
+    },
   },
 }
 
