@@ -82,8 +82,17 @@ export async function disableNativePush() {
 
 // Keeps the server's copy of a rotated token fresh, and opens the right
 // screen when a notification is tapped. Returns a cleanup function.
+// Android notification channel. Users see its name under the app's
+// notification settings; the backend addresses it by id (fcm.py) and the
+// manifest names it as the default for background deliveries.
+export const ANDROID_CHANNEL = { id: 'k2_default', name: 'Activity', description: 'Reactions, comments, follows and plan updates' }
+
 export async function attachNativePush({ navigate }) {
   const { FirebaseMessaging } = await loadMessaging()
+  if (platform === 'android') {
+    // Idempotent; importance 4 = heads-up with sound.
+    FirebaseMessaging.createChannel({ ...ANDROID_CHANNEL, importance: 4 }).catch(() => {})
+  }
   const rotated = await FirebaseMessaging.addListener('tokenReceived', ({ token }) => {
     if (remembered()) api.registerDevice(platform, token)
   })

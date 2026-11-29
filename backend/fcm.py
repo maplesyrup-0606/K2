@@ -68,6 +68,9 @@ def _access_token_for(account):
     return _access_token['value']
 
 
+ANDROID_CHANNEL_ID = 'k2_default'
+
+
 def _message(token, title, body, url, tag):
     data = {key: value for key, value in (('url', url), ('tag', tag)) if value}
     message = {
@@ -75,7 +78,9 @@ def _message(token, title, body, url, tag):
         'notification': {'title': title, 'body': body},
         'data': data,
         'apns': {'payload': {'aps': {'sound': 'default', 'thread-id': tag or 'k2'}}},
-        'android': {'priority': 'HIGH', 'notification': {'tag': tag} if tag else {}},
+        # channel_id must match the channel the app creates (lib/nativePush.js);
+        # an unknown id would send the notification to Firebase's fallback channel.
+        'android': {'priority': 'HIGH', 'notification': {'channel_id': ANDROID_CHANNEL_ID, **({'tag': tag} if tag else {})}},
     }
     return {'message': message}
 
