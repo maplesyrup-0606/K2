@@ -84,25 +84,68 @@ function freeze(element) {
   if (element) element.style.transition = 'none'
 }
 
-// The next stack given the router's latest location. Roots (tabs) never
-// stack: landing on one resets to a single entry.
-function nextStack(entries, location, navigationType, username) {
+// Window scroll offset of each page, by history key. Written during render
+// the moment a navigation is detected (before the DOM changes and the browser
+// clamps the scroll), read when a page comes back to the top.
+const scrollPositions = new Map()
+
+// ── Tabs and stacks ─────────────────────────────────────────────────────────
+// Each root path (a tab: feed, plans, your profile, login) owns a stack of
+// entries. Switching tabs hides one stack and shows another, so a tab's page
+// stays mounted with its data and scroll position: no remount, no flash.
+// Tapping a tab resets that tab to its root (its root page keeps its key, so
+// it is not remounted either); pushed pages slide out if they were visible.
+
+function emptyState(location, username) {
+  const tab = location.pathname
+  return { tabs: { [tab]: [{ key: location.key, location, root: isRootPath(location.pathname, username) }] }, order: [tab], active: tab, username }
+}
+
+function findEntry(state, key) {
+  for (const tab of state.order) {
+    const index = state.tabs[tab].findIndex((entry) => entry.key === key)
+    if (index >= 0) return { tab, index }
+  }
+  return null
+}
+
+// Returns { next, removed } where removed lists entries that left a visible
+// stack and should animate out.
+function reduceNavigation(state, location, navigationType, username) {
   const entry = { key: location.key, location, root: isRootPath(location.pathname, username) }
-  if (navigationType === 'POP') {
-    const index = entries.findIndex((candidate) => candidate.key === location.key)
-    return index >= 0 ? entries.slice(0, index + 1) : [entry]
+  const activeStack = state.tabs[state.active]
+  const found = findEntry(state, location.key)
+  if (found) {
+    // Browser/history back or forward to a page we still have.
+    const stack = state.tabs[found.tab]
+    const kept = stack.slice(0, found.index + 1)
+    const removed = found.tab === state.active ? stack.slice(found.index + 1) : []
+    return { next: { ...state, tabs: { ...state.tabs, [found.tab]: kept }, active: found.tab }, removed }
   }
-  if (navigationType === 'REPLACE') {
-    const current = entries[entries.length - 1]
-    // Same page, new query/hash (profile tabs, filters): keep the page
-    // mounted and just hand it the new location — no remount, no flash.
-    if (current.location.pathname === location.pathname) {
-      return [...entries.slice(0, -1), { ...current, location }]
+  if (navigationType === 'REPLACE' && !entry.root) {
+    const top = activeStack[activeStack.length - 1]
+    // Same page, new query/hash (profile tabs, filters): keep it mounted.
+    const replacement = top.location.pathname === location.pathname ? { ...top, location } : entry
+    return { next: { ...state, tabs: { ...state.tabs, [state.active]: [...activeStack.slice(0, -1), replacement] } }, removed: [] }
+  }
+  if (entry.root) {
+    const tab = location.pathname
+    const existing = state.tabs[tab]
+    const sameTab = tab === state.active
+    // Keep the root page (same key) and drop whatever was pushed over it.
+    const rootEntry = existing ? { ...existing[0], location } : entry
+    const removed = sameTab && existing ? existing.slice(1) : []
+    const tabs = { ...state.tabs, [tab]: [rootEntry] }
+    let order = state.order.includes(tab) ? state.order : [...state.order, tab]
+    // A REPLACE onto a root (e.g. login -> feed) retires the tab it replaced.
+    if (navigationType === 'REPLACE' && !sameTab && state.active !== tab) {
+      delete tabs[state.active]
+      order = order.filter((candidate) => candidate !== state.active)
     }
-    return [...entries.slice(0, -1), entry]
+    return { next: { ...state, tabs, order, active: tab }, removed }
   }
-  if (entry.root) return [entry]
-  return [...entries, entry].slice(-MAX_DEPTH)
+  const kept = [...activeStack, entry].slice(-MAX_DEPTH)
+  return { next: { ...state, tabs: { ...state.tabs, [state.active]: kept } }, removed: [] }
 }
 
 export default function ViewStack({ username, renderRoutes }) {
@@ -110,46 +153,43 @@ export default function ViewStack({ username, renderRoutes }) {
   const navigationType = useNavigationType()
   const navigate = useNavigate()
 
-  // "Adjusting state during render": the stack is derived from the sequence
-  // of locations, so it updates in the same render the location changes.
-  // Entries that drop off the stack move to `leaving` until their exit
+  // "Adjusting state during render": the stacks are derived from the sequence
+  // of locations, so they update in the same render the location changes.
+  // Entries that drop off a visible stack move to `leaving` until their exit
   // transition has played.
-  const [entries, setEntries] = useState(() => [
-    { key: location.key, location, root: isRootPath(location.pathname, username) },
-  ])
+  const [state, setState] = useState(() => emptyState(location, username))
   const [leaving, setLeaving] = useState([])
   const [seenKey, setSeenKey] = useState(location.key)
-  const [popping, setPopping] = useState(false)
   // Set by a committed swipe just before it navigates (same batch): that
   // page is already off screen and needs no exit transition.
   const [swipedOut, setSwipedOut] = useState(null)
-  if (seenKey !== location.key) {
+  if (state.username !== username) {
+    // Signed in or out: every mounted page belongs to the old session.
+    setState(emptyState(location, username))
     setSeenKey(location.key)
-    setPopping(navigationType === 'POP')
-    const next = nextStack(entries, location, navigationType, username)
-    const removed = entries.filter((entry) => !next.some((kept) => kept.key === entry.key))
+  } else if (seenKey !== location.key) {
+    // The page being left is still laid out: record where it was.
+    const leavingStack = state.tabs[state.active]
+    scrollPositions.set(leavingStack[leavingStack.length - 1].key, window.scrollY)
+    setSeenKey(location.key)
+    const { next, removed } = reduceNavigation(state, location, navigationType, username)
     const animated = removed.filter((entry) => entry.key !== swipedOut)
     if (swipedOut) setSwipedOut(null)
-    setEntries(next)
+    setState(next)
     if (animated.length) setLeaving((queue) => [...queue, ...animated])
   }
 
-  const top = entries[entries.length - 1]
-  const scrollByKey = useRef(new Map())
+  const activeStack = state.tabs[state.active]
+  const top = activeStack[activeStack.length - 1]
   const previousTopKey = useRef(top.key)
 
   useLayoutEffect(() => {
     if (previousTopKey.current === top.key) return
-    const covered = previousTopKey.current
     previousTopKey.current = top.key
-    if (!popping) {
-      // Pushing: remember where the covered page was; the new page starts
-      // at the top. (A returning page restores its own offset once it has
-      // settled back into document flow — see Layer.)
-      scrollByKey.current.set(covered, window.scrollY)
-      window.scrollTo(0, 0)
-    }
-  }, [top.key, popping])
+    // Land on the new top where it was last (0 for a fresh push; a page
+    // sliding back re-settles itself once its transition ends).
+    window.scrollTo(0, scrollPositions.get(top.key) ?? 0)
+  }, [top.key])
 
   const removeLeaving = useCallback((key) => {
     setLeaving((queue) => queue.filter((entry) => entry.key !== key))
@@ -159,24 +199,27 @@ export default function ViewStack({ username, renderRoutes }) {
 
   return (
     <BackContext.Provider value={back}>
-      {entries.map((entry, index) => (
-        <Layer
-          key={entry.key}
-          entry={entry}
-          role={index === entries.length - 1 ? 'top' : index === entries.length - 2 ? 'under' : 'hidden'}
-          canSwipeBack={entries.length > 1}
-          scrollByKey={scrollByKey}
-          onSwipeBack={() => {
-            setSwipedOut(entry.key)
-            haptic('light')
-            navigate(-1)
-          }}
-        >
-          {renderRoutes(entry.location)}
-        </Layer>
-      ))}
+      {state.order.map((tab) => {
+        const stack = state.tabs[tab]
+        const isActive = tab === state.active
+        return stack.map((entry, index) => (
+          <Layer
+            key={entry.key}
+            entry={entry}
+            role={!isActive ? 'hidden' : index === stack.length - 1 ? 'top' : index === stack.length - 2 ? 'under' : 'hidden'}
+            canSwipeBack={isActive && stack.length > 1}
+            onSwipeBack={() => {
+              setSwipedOut(entry.key)
+              haptic('light')
+              navigate(-1)
+            }}
+          >
+            {renderRoutes(entry.location)}
+          </Layer>
+        ))
+      })}
       {leaving.map((entry) => (
-        <Layer key={`leaving-${entry.key}`} entry={entry} role="leaving" scrollByKey={scrollByKey} onLeft={removeLeaving}>
+        <Layer key={`leaving-${entry.key}`} entry={entry} role="leaving" onLeft={removeLeaving}>
           {renderRoutes(entry.location)}
         </Layer>
       ))}
@@ -184,7 +227,7 @@ export default function ViewStack({ username, renderRoutes }) {
   )
 }
 
-function Layer({ entry, role, canSwipeBack = false, scrollByKey, onSwipeBack, onLeft, children }) {
+function Layer({ entry, role, canSwipeBack = false, onSwipeBack, onLeft, children }) {
   const ref = useRef(null)
   const innerRef = useRef(null)
   const dimRef = useRef(null)
@@ -221,9 +264,9 @@ function Layer({ entry, role, canSwipeBack = false, scrollByKey, onSwipeBack, on
   useLayoutEffect(() => {
     const inner = innerRef.current
     if (!inner) return
-    const offset = isLeaving ? lastScroll.current : scrollByKey.current.get(entry.key) ?? 0
+    const offset = isLeaving ? lastScroll.current : scrollPositions.get(entry.key) ?? 0
     inner.style.transform = clipped ? `translateY(-${offset}px)` : ''
-  }, [clipped, isLeaving, entry.key, scrollByKey])
+  }, [clipped, isLeaving, entry.key])
 
   // ── Entering (push): slide in from the right ───────────────────────────
   useLayoutEffect(() => {
@@ -264,7 +307,7 @@ function Layer({ entry, role, canSwipeBack = false, scrollByKey, onSwipeBack, on
       setGlobalMoving(false)
       setReturning(false)
       element.style.transform = ''
-      window.scrollTo(0, scrollByKey.current.get(entry.key) ?? 0)
+      window.scrollTo(0, scrollPositions.get(entry.key) ?? 0)
     }
     const current = element.style.transform
     if (!current || /translateX\(0(px|%)?\)/.test(current)) {
@@ -276,7 +319,7 @@ function Layer({ entry, role, canSwipeBack = false, scrollByKey, onSwipeBack, on
     return () => {
       if (cancel()) setGlobalMoving(false)
     }
-  }, [returning, entry.key, scrollByKey])
+  }, [returning, entry.key])
 
   // ── Leaving: slide out to the right (or fade, for a root) ──────────────
   useLayoutEffect(() => {

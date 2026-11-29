@@ -6,6 +6,7 @@ import PlanComposer from './PlanComposer'
 import EditPlanModal from './EditPlanModal'
 import { usePullToRefresh } from '../components/PullToRefresh'
 import { useAsyncEffect } from '../lib/useAsyncEffect'
+import { useOnResume } from '../lib/viewLifecycle'
 import PageShell from '../components/PageShell'
 import PageHeader from '../components/PageHeader'
 
@@ -37,13 +38,16 @@ export default function Plans({ currentUser }) {
   const [composerOpen, setComposerOpen] = useState(false)
   const [editing, setEditing] = useState(null)
 
+  // Skeleton only on the first load; later loads (resume, pull-to-refresh)
+  // swap the data in quietly.
   const load = useAsyncEffect(async () => {
-    setLoading(true)
+    setLoading((current) => current && plans.length === 0)
     const { ok, data } = await api.listPlans()
     setLoading(false)
     if (!ok) return
     setPlans(data.plans)
   }, [])
+  useOnResume(load)
 
   const { indicator: pullIndicator } = usePullToRefresh(load)
 
