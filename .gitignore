@@ -44,3 +44,4 @@ backups/
 
 # Firebase Admin credentials (push sender), never committed
 backend/firebase-service-account.json
+backend/dev-media/

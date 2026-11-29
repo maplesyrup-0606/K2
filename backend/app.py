@@ -92,7 +92,11 @@ app.config['REMEMBER_COOKIE_HTTPONLY'] = True
 app.config['REMEMBER_COOKIE_SECURE'] = True
 app.config['MAX_CONTENT_LENGTH'] = 10 * 1024 * 1024 # 10MB
 
-MEDIA_DIR = os.path.join(BASE_DIR, 'media')
+# K2_MEDIA_DIR lets dev (dev.sh) and the test suite (tests/conftest.py) keep
+# their uploads apart from production's backend/media. Deleting a post or an
+# account removes files under this directory, so it must never be the
+# production folder outside production.
+MEDIA_DIR = os.environ.get('K2_MEDIA_DIR') or os.path.join(BASE_DIR, 'media')
 os.makedirs(MEDIA_DIR, exist_ok=True)
 
 

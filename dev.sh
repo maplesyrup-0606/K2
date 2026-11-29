@@ -32,7 +32,7 @@ fi
 if ! tmux has-session -t "$SESSION" 2>/dev/null; then
   tmux new-session -d -s "$SESSION" -n dev -c "$ROOT/backend"
   tmux send-keys -t "$SESSION:dev.0" \
-    "export K2_DATABASE_URI='$DEV_DB_URI'; .venv/bin/flask db upgrade && .venv/bin/flask run --debug" C-m
+    "export K2_DATABASE_URI='$DEV_DB_URI' K2_MEDIA_DIR='$(pwd)/backend/dev-media'; .venv/bin/flask db upgrade && .venv/bin/flask run --debug" C-m
   tmux split-window -h -t "$SESSION:dev" -c "$ROOT/frontend"
   tmux send-keys -t "$SESSION:dev.1" 'npm run dev' C-m
   echo "Started $SESSION: backend :5000 (left), frontend https://goon-pod.tail26570e.ts.net:5173 (right)"

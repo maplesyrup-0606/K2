@@ -16,6 +16,10 @@ os.environ['GOOGLE_PLACES_API_KEY'] = ''
 # effect and tests would run against the real app.db.
 _db_fd, _db_path = tempfile.mkstemp(suffix='.db')
 os.environ['K2_DATABASE_URI'] = f'sqlite:///{_db_path}'
+# Media must be a throwaway directory too: deleting a user or a post removes
+# files under MEDIA_DIR, and test user ids (1, 2, ...) collide with real ones.
+_media_dir = tempfile.mkdtemp(prefix='k2-test-media-')
+os.environ['K2_MEDIA_DIR'] = _media_dir
 
 from werkzeug.security import generate_password_hash
 
