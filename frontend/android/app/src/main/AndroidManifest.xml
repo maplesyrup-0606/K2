@@ -18,6 +18,23 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+
+            <!-- Android App Links: https://k2bouldering.com/... opens in the app once
+                 /.well-known/assetlinks.json lists this build's signing fingerprint
+                 (debug key now; add the release key's SHA-256 before the Play release).
+                 Account/legal/API paths are left to the browser on purpose. -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="k2bouldering.com" />
+                <data android:path="/" />
+                <data android:pathPrefix="/u/" />
+                <data android:pathPrefix="/posts/" />
+                <data android:path="/plans" />
+                <data android:path="/people" />
+                <data android:path="/notifications" />
+            </intent-filter>
         </activity>
 
         <provider

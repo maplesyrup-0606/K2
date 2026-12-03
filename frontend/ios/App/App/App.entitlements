@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Universal links + shared web credentials for k2bouldering.com. Not yet
+	     referenced by the project: the Associated Domains capability needs a
+	     paid team. Once it exists, Xcode > target App > Signing & Capabilities >
+	     + Capability > Associated Domains picks this file up (or set
+	     CODE_SIGN_ENTITLEMENTS = App/App.entitlements) and the AASA file's
+	     TEAMID placeholder gets the real Team ID. -->
+	<key>com.apple.developer.associated-domains</key>
+	<array>
+		<string>applinks:k2bouldering.com</string>
+		<string>webcredentials:k2bouldering.com</string>
+	</array>
+</dict>
+</plist>

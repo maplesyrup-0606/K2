@@ -1,0 +1,29 @@
+{
+  "applinks": {
+    "details": [
+      {
+        "appIDs": ["TEAMID.com.k2bouldering.app"],
+        "components": [
+          { "/": "/api/*", "exclude": true },
+          { "/": "/media/*", "exclude": true },
+          { "/": "/.well-known/*", "exclude": true },
+          { "/": "/admin/*", "exclude": true },
+          { "/": "/terms", "exclude": true },
+          { "/": "/privacy", "exclude": true },
+          { "/": "/account/delete", "exclude": true },
+          { "/": "/reset-password", "exclude": true },
+          { "/": "/verify-email", "exclude": true },
+          { "/": "/u/*" },
+          { "/": "/posts/*" },
+          { "/": "/plans" },
+          { "/": "/people" },
+          { "/": "/notifications" },
+          { "/": "/" }
+        ]
+      }
+    ]
+  },
+  "webcredentials": {
+    "apps": ["TEAMID.com.k2bouldering.app"]
+  }
+}

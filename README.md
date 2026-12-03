@@ -320,7 +320,24 @@ In Xcode: pick an iPhone simulator in the toolbar and press Run. First build tak
 - Sign in with Apple and Google sign-in need the Apple Developer account (capability + Services ID) and Google OAuth clients; until then use email/password in the Simulator.
 - Push needs `ios/App/App/GoogleService-Info.plist` from the Firebase project plus the Push Notifications capability; the app runs without them, the toggle just fails quietly.
 
-### Running the Android app in the emulator (Linux, no GUI needed)
+#### App links (universal links / Android App Links)
+
+`frontend/public/.well-known/` holds the two association files nginx serves at
+`https://k2bouldering.com/.well-known/...` (no extension on Apple's, JSON type,
+no caching). Both carry placeholders until the paid accounts exist:
+
+| File | Fill in | Where it comes from |
+|---|---|---|
+| `apple-app-site-association` | `TEAMID` → the 10-character Team ID (both occurrences) | Apple Developer account → Membership |
+| `assetlinks.json` | add the **release** signing key's SHA-256 next to the debug one | `keytool -list -v -keystore <release.jks>` (or Play Console → App signing, if Play manages the key) |
+
+Then: iOS adds the Associated Domains capability (uses `ios/App/App/App.entitlements`),
+Android needs nothing further (`AndroidManifest.xml` already declares the
+`autoVerify` intent filter). Verify with
+`curl -sI https://k2bouldering.com/.well-known/apple-app-site-association` (200,
+`application/json`) and `adb shell pm get-app-links com.k2bouldering.app`.
+
+## Running the Android app in the emulator (Linux, no GUI needed)
 
 A JDK 21 and the Android SDK live under `~/.local` on the dev box (`~/.local/jdk21`, `~/.local/android-sdk`), installed without sudo. Build and run:
 
