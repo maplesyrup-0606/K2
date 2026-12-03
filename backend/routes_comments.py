@@ -44,6 +44,10 @@ def create_comment(post_id):
         # level deep no matter which comment "reply" was tapped on.
         parent_id = target.parent_id if target.parent_id is not None else target.id
         reply_to_user_id = target.user_id
+        # The target's author is hidden from this user (block either way,
+        # or banned): the comment does not exist for them, and no push.
+        if is_hidden_from(current_user.id, target.user):
+            return {'error': 'comment not found'}, 404
 
     comment = Comment(
         post_id=post.id,

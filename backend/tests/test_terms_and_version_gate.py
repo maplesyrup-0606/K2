@@ -78,3 +78,18 @@ def test_outdated_native_clients_get_426(client, db, monkeypatch):
     # through to the normal handler (401 here: not signed in).
     for headers in ({header: '1.4.0'}, {header: '1.10.0'}, {header: '2'}, {}, {header: 'banana'}):
         assert client.get('/api/auth/me', headers=headers).status_code == 401, headers
+
+
+def test_version_compare_pads_shorter_versions():
+    from routes_health import parse_version
+    import routes_health
+    original = routes_health.MIN_CLIENT_VERSION
+    routes_health.MIN_CLIENT_VERSION = '1.2.0'
+    try:
+        assert routes_health.client_is_too_old('1.2') is False
+        assert routes_health.client_is_too_old('1.2.0') is False
+        assert routes_health.client_is_too_old('1.1.9') is True
+        assert routes_health.client_is_too_old('1.3') is False
+        assert parse_version('1.2') == (1, 2)
+    finally:
+        routes_health.MIN_CLIENT_VERSION = original

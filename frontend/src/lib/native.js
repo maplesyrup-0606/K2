@@ -52,8 +52,9 @@ export async function attachNativeShell({ navigate, getLocation, isRoot }) {
   // on their own backdrop; they don't participate here.
   const back = await App.addListener('backButton', ({ canGoBack }) => {
     const { pathname } = getLocation()
-    if (canGoBack && !isRoot(pathname)) navigate(-1)
-    else App.exitApp()
+    if (isRoot(pathname)) App.exitApp()
+    else if (canGoBack) navigate(-1)
+    else navigate('/', { replace: true }) // cold deep link: nothing behind it
   })
 
   // The URL the app was cold-started with (tapping a link while closed).

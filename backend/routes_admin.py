@@ -227,6 +227,13 @@ def resolve_report(report_id):
     # Removing content: the cascade nulls the FK on every report pointing at
     # it and closes the open ones as 'removed'. For a ban we overwrite that
     # with 'banned' below, since that was the decision taken.
+    # Remember which reports on this content were open: the cascade closes
+    # them as 'removed' and nulls their FK, so they cannot be found afterwards.
+    open_on_content = []
+    if report.post is not None:
+        open_on_content = Report.query.filter_by(post_id=report.post.id, status='open').all()
+    elif report.comment is not None:
+        open_on_content = Report.query.filter_by(comment_id=report.comment.id, status='open').all()
     if report.post is not None:
         media_paths.append(delete_post_records(report.post))
     elif report.comment is not None:
@@ -247,7 +254,7 @@ def resolve_report(report_id):
         # The cascade above already closed reports on the removed item with
         # synchronize_session=False, so refresh this row before relabelling.
         db.session.refresh(report)
-        _close_reports([report], 'banned')
+        _close_reports({r.id: r for r in [report, *open_on_content]}.values(), 'banned')
     else:
         db.session.refresh(report)
         if report.status == 'open':

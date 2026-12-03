@@ -4,7 +4,7 @@ from unittest.mock import patch
 
 from conftest import login, make_user
 from helpers import mint_api_token
-from models import ApiToken, Block, Comment, Follow, Gym, Notification, Plan, Post, Reaction, Report, User
+from models import ApiToken, Block, Comment, Follow, Gym, Notification, Plan, PlanAttendee, Post, Reaction, Report, User
 
 PASSWORD = 'longenough1'
 
@@ -395,3 +395,23 @@ def test_deleting_an_account_clears_its_blocks_and_reports(client, db):
     assert client.delete('/api/users/me', json={'confirm': 'admin'}).status_code == 204
     db.session.expire_all()
     assert kept.status == 'closed' and kept.resolved_by_id is None
+
+
+def test_blocked_users_cannot_reply_or_join_through_third_parties(client, db):
+    # A block must also hold where the two meet indirectly: replying to the
+    # other's comment under a third person's post, and joining their plan.
+    alice, bob, carol = make_user(db), make_user(db, 'bob', 'bob@example.com'), make_user(db, 'carol', 'carol@example.com')
+    carols_post = make_post(db, carol)
+    alices_comment = make_comment(db, carols_post, alice, 'nice send')
+    alices_plan = make_plan(db, alice)
+    db.session.add(Block(blocker_id=alice.id, blocked_id=bob.id))
+    db.session.commit()
+
+    switch_user(client, bob)
+    resp = client.post(f'/api/posts/{carols_post.id}/comments', json={'body': 'hey', 'reply_to_comment_id': alices_comment.id})
+    assert resp.status_code == 404
+    assert Comment.query.filter_by(user_id=bob.id).count() == 0
+    assert client.post(f'/api/plans/{alices_plan.id}/join').status_code == 404
+    assert PlanAttendee.query.filter_by(plan_id=alices_plan.id, user_id=bob.id).count() == 0
+    # Bob can still talk to Carol on that post.
+    assert client.post(f'/api/posts/{carols_post.id}/comments', json={'body': 'hey carol'}).status_code == 201

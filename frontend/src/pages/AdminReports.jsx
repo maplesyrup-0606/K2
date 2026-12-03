@@ -38,7 +38,7 @@ function UserChip({ user }) {
 function ReportedContent({ report }) {
   if (report.post) {
     return (
-      <Link to={`/p/${report.post.id}`} className="mt-3 flex gap-3 items-start">
+      <Link to={`/posts/${report.post.id}`} className="mt-3 flex gap-3 items-start">
         <img
           src={mediaUrl(report.post.photo_path)}
           alt=""
@@ -53,7 +53,7 @@ function ReportedContent({ report }) {
   if (report.comment) {
     return (
       <Link
-        to={`/p/${report.comment.post_id}`}
+        to={`/posts/${report.comment.post_id}`}
         className="mt-3 block text-sm text-stone-700 dark:text-stone-300 bg-stone-50 dark:bg-stone-800/50 rounded-lg px-3 py-2 whitespace-pre-wrap"
       >
         “{report.comment.body}”

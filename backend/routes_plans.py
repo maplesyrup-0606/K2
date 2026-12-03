@@ -7,7 +7,7 @@ from sqlalchemy import or_
 from cascades import delete_plan_records
 from extensions import db
 from models import Plan, PlanAttendee, PlanInvite, Gym, Follow, Notification
-from helpers import to_utc, plan_payload, prune_notifications, send_push, hidden_user_ids
+from helpers import to_utc, plan_payload, prune_notifications, send_push, hidden_user_ids, is_hidden_from
 
 plans_bp = Blueprint('plans', __name__)
 
@@ -126,7 +126,7 @@ def list_plans():
 @login_required
 def join_plan(plan_id):
     plan = db.session.get(Plan, plan_id)
-    if plan is None:
+    if plan is None or is_hidden_from(current_user.id, plan.user):
         return {'error': 'plan not found'}, 404
 
     existing = db.session.get(PlanAttendee, (plan_id, current_user.id))

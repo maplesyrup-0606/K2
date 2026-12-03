@@ -7,6 +7,8 @@ Connect ID token. Everything here is "do not trust that token until proven":
 signature against the provider's published keys, issuer, audience (our
 client ids), expiry.
 """
+import base64
+import json
 import os
 import time
 
@@ -37,6 +39,16 @@ def _fetch_jwks(url):
     response = requests.get(url, timeout=JWKS_TIMEOUT_SECONDS)
     response.raise_for_status()
     return response.json()
+
+
+def _kid_of(token):
+    """The `kid` from a compact JWS header, or None if it cannot be read."""
+    try:
+        header = token.split('.')[0]
+        padded = header + '=' * (-len(header) % 4)
+        return json.loads(base64.urlsafe_b64decode(padded)).get('kid')
+    except (ValueError, AttributeError, IndexError):
+        return None
 
 
 def _key_set(url, force_refresh=False):
@@ -81,12 +93,14 @@ def _decode(token, jwks_url, issuers, audiences):
         'sub': {'essential': True},
     }
     try:
-        try:
-            claims = jwt.decode(token, _key_set(jwks_url), claims_options=claims_options)
-        except (JoseError, ValueError):
-            # Unknown kid (key rotation) or a stale cache: refetch once, then
-            # let a genuine failure propagate.
-            claims = jwt.decode(token, _key_set(jwks_url, force_refresh=True), claims_options=claims_options)
+        key_set = _key_set(jwks_url)
+        kid = _kid_of(token)
+        # Key rotation: a kid we have never seen justifies one refetch. Any
+        # other failure (garbage token, bad signature) must not, or every
+        # rejected sign-in would cost an outbound request to the provider.
+        if kid is not None and all(getattr(key, 'kid', None) != kid for key in key_set.keys):
+            key_set = _key_set(jwks_url, force_refresh=True)
+        claims = jwt.decode(token, key_set, claims_options=claims_options)
         claims.validate()
     except (JoseError, ValueError, requests.RequestException) as error:
         raise NativeTokenError(str(error) or error.__class__.__name__) from error

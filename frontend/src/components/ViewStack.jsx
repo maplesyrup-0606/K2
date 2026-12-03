@@ -144,7 +144,8 @@ function reduceNavigation(state, location, navigationType, username) {
     }
     return { next: { ...state, tabs, order, active: tab }, removed }
   }
-  const kept = [...activeStack, entry].slice(-MAX_DEPTH)
+  // Cap the depth but never drop the tab's root (index 0).
+  const kept = [activeStack[0], ...[...activeStack.slice(1), entry].slice(-(MAX_DEPTH - 1))]
   return { next: { ...state, tabs: { ...state.tabs, [state.active]: kept } }, removed: [] }
 }
 

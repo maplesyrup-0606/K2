@@ -188,6 +188,10 @@ export default function PostFields({
   const isDrawingRef = useRef(false)
   const strokeRef = useRef([])
   const editedRef = useRef(false)
+  const editedUrlRef = useRef(null)
+  useEffect(() => () => {
+    if (editedUrlRef.current) URL.revokeObjectURL(editedUrlRef.current)
+  }, [])
   const onChangeRef = useRef(onChange)
   useEffect(() => {
     onChangeRef.current = onChange
@@ -254,7 +258,12 @@ export default function PostFields({
         if (!blob || cancelled) return
         const file = new File([blob], 'photo.jpg', { type: 'image/jpeg' })
         editedRef.current = true
-        onChangeRef.current({ photoFile: file, photoPreviewUrl: URL.createObjectURL(blob) })
+        const url = URL.createObjectURL(blob)
+        const previous = editedUrlRef.current
+        editedUrlRef.current = url
+        onChangeRef.current({ photoFile: file, photoPreviewUrl: url })
+        // The <img> has switched to the new URL by the next tick; free the old blob.
+        if (previous) setTimeout(() => URL.revokeObjectURL(previous), 1000)
         makeThumbnail(file).then((thumb) => thumb && onChangeRef.current({ photoThumbDataUrl: thumb }))
       }, 'image/jpeg', 0.95)
     }, 120)
@@ -262,8 +271,8 @@ export default function PostFields({
       cancelled = true
       clearTimeout(timer)
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- original.* are stable per photo; hasEdits derives from applied
-  }, [ready, applied])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- original.file/url are fixed per photo; aspect can resolve after `ready`
+  }, [ready, applied, original.aspect])
 
   // Editing canvas: size it and draw the original with the current overlay.
   function paintCanvas(strokePoints = []) {

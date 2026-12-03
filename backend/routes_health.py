@@ -33,7 +33,10 @@ def parse_version(text):
 def client_is_too_old(header_value):
     client = parse_version(header_value)
     minimum = parse_version(MIN_CLIENT_VERSION)
-    return client is not None and minimum is not None and client < minimum
+    if client is None or minimum is None:
+        return False
+    width = max(len(client), len(minimum))
+    return client + (0,) * (width - len(client)) < minimum + (0,) * (width - len(minimum))
 
 
 @health_bp.route('/api/health', methods=['GET'])
